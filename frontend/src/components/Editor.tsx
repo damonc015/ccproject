@@ -8,9 +8,10 @@ import { python } from '@codemirror/lang-python';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import type { MockCollabProvider } from '../collab/mockProvider';
+import type { ServerCollabProvider } from '../collab/serverProvider';
 
 interface Props {
-  provider: MockCollabProvider;
+  provider: MockCollabProvider | ServerCollabProvider;
   readOnly: boolean;
   dark: boolean;
   fontSize: number;

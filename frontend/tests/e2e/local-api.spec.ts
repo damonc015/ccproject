@@ -21,9 +21,8 @@ test('local API: persistence, previews, registered sharing, role changes and rev
   await expect(page.locator('.conn-connected')).toBeVisible();
   const documentUrl = page.url();
 
-  const saved = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/content'));
+  // Saving is done by the collaboration server; the browser only reflects the status it reports.
   await editor.fill('print("persistent")');
-  expect((await saved).status()).toBe(204);
   await expect(page.locator('.save-saved')).toBeVisible();
   await page.reload();
   await expect(page.locator('.cm-content')).toHaveText('print("persistent")');
@@ -79,6 +78,36 @@ test('local API: persistence, previews, registered sharing, role changes and rev
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Delete person3-e2e.py', exact: true }).click();
   await expect(page.getByRole('link').filter({ hasText: 'person3-e2e.py' })).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});
+
+test('live collaboration: an edit appears in another browser without reloading', async ({ page, browser }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await signIn(page, 'demo@example.com');
+  await page.getByRole('link').filter({ hasText: 'hello.py' }).click();
+  await expect(page.locator('.conn-connected')).toBeVisible();
+
+  const guestContext = await browser.newContext();
+  const guest = await guestContext.newPage();
+  try {
+    await signIn(guest, 'grace@example.com');
+    await guest.getByRole('link').filter({ hasText: 'hello.py' }).click();
+    await expect(guest.locator('.conn-connected')).toBeVisible();
+
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('\nprint("live from demo")');
+    await expect(guest.locator('.cm-content')).toContainText('print("live from demo")');
+    await expect(page.locator('.save-saved')).toBeVisible();
+
+    await guest.locator('.cm-content').click();
+    await guest.keyboard.press('ControlOrMeta+End');
+    await guest.keyboard.type('\nprint("live from grace")');
+    await expect(page.locator('.cm-content')).toContainText('print("live from grace")');
+  } finally {
+    await guestContext.close();
+  }
   expect(pageErrors).toEqual([]);
 });
 

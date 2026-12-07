@@ -1,0 +1,40 @@
+# Local development only. Ports bind to 127.0.0.1 because the API trusts the X-Dev-User-Id header.
+services:
+  api:
+    build: ./backend
+    environment:
+      ENABLE_COLLAB_STUB: "true"
+      FRONTEND_ORIGINS: http://localhost:5180,http://127.0.0.1:5180
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+
+  frontend:
+    build: ./frontend
+    environment:
+      VITE_API_MODE: local
+      VITE_API_BASE_URL: http://127.0.0.1:3001
+      VITE_AUTH_MODE: mock
+      VITE_COLLAB_URL: ws://127.0.0.1:1234
+    ports:
+      - "127.0.0.1:5180:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - api
+      - collab
+
+  collab:
+    build: ./collab-server
+    environment:
+      API_BASE_URL: http://api:3001
+    ports:
+      - "127.0.0.1:1234:1234"
+    volumes:
+      - ./collab-server:/app
+      - /app/node_modules
+    depends_on:
+      - api

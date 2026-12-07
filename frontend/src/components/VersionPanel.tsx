@@ -1,16 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, type VersionMeta } from '../api';
 import { errMsg, relTime } from '../util';
-import { USE_LOCAL_API } from '../config';
+import { USE_COLLAB_SERVER, USE_LOCAL_API } from '../config';
 
 interface Props {
   documentId: string;
   canEdit: boolean;
-  getCurrentText: () => string;
-  onRestore: (content: string) => void;
+  /** Saves the current shared text as a version. */
+  saveVersion: (label: string) => Promise<VersionMeta>;
+  /** Restores a version; may create versions of its own (the server keeps a backup). */
+  restore: (versionId: string, content: string) => Promise<void>;
 }
 
-export function VersionPanel({ documentId, canEdit, getCurrentText, onRestore }: Props) {
+export function VersionPanel({ documentId, canEdit, saveVersion, restore }: Props) {
   const [versions, setVersions] = useState<VersionMeta[] | null>(null);
   const [label, setLabel] = useState('');
   const [busy, setBusy] = useState(false);
@@ -26,7 +28,7 @@ export function VersionPanel({ documentId, canEdit, getCurrentText, onRestore }:
     setBusy(true);
     setError('');
     try {
-      const v = await api.createVersion(documentId, label, getCurrentText());
+      const v = await saveVersion(label);
       setVersions((prev) => [v, ...(prev ?? [])]);
       setLabel('');
     } catch (err) {
@@ -64,15 +66,22 @@ export function VersionPanel({ documentId, canEdit, getCurrentText, onRestore }:
           <button
             className="btn primary"
             disabled={preview.content === null}
-            onClick={() => {
-              onRestore(preview.content!);
-              setPreview(null);
+            onClick={async () => {
+              setError('');
+              try {
+                await restore(preview.meta.versionId, preview.content!);
+                setPreview(null);
+                setVersions(await api.listVersions(documentId));
+              } catch (err) {
+                setError(errMsg(err));
+              }
             }}
           >
             Restore this version
           </button>
         )}
-        <p className="hint">{USE_LOCAL_API
+        {error && <div className="error" role="alert">{error}</div>}
+        <p className="hint">{USE_LOCAL_API && !USE_COLLAB_SERVER
           ? 'Restoring replaces the local editor text. Live collaboration is simulated in this demo.'
           : 'Restoring is applied as a new edit, so collaborators see it live and nothing is lost.'}</p>
       </div>

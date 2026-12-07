@@ -40,3 +40,8 @@ test('local impersonation refuses production and invalid configuration', () => {
   assert.throws(() => readConfig({ ENABLE_COLLAB_STUB: 'yes' }), /true or false/);
   assert.equal(readConfig({}).enableCollabStub, false);
 });
+
+test('listen host defaults to loopback and can be overridden for containers', () => {
+  assert.equal(readConfig({}).host, '127.0.0.1');
+  assert.equal(readConfig({ HOST: '0.0.0.0' }).host, '0.0.0.0');
+});
