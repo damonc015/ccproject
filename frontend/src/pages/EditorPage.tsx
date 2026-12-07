@@ -1,14 +1,15 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api, type DocumentSummary, type RunStatus } from '../api';
+import { api, type DocumentSummary, type RunStatus, type VersionMeta } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { MockCollabProvider, type PresenceUser } from '../collab/mockProvider';
+import { ServerCollabProvider } from '../collab/serverProvider';
 import { Editor } from '../components/Editor';
 import { RunPanel } from '../components/RunPanel';
 import { ShareDialog } from '../components/ShareDialog';
 import { VersionPanel } from '../components/VersionPanel';
 import { LocalNotice } from '../components/LocalNotice';
-import { USE_LOCAL_API } from '../config';
+import { COLLAB_URL, USE_COLLAB_SERVER, USE_LOCAL_API } from '../config';
 import { errMsg, useTheme } from '../util';
 
 const CONN_TEXT = { connecting: 'Connecting…', connected: 'Connected', disconnected: 'Disconnected' };
@@ -21,7 +22,7 @@ export function EditorPage() {
   const { user } = useAuth();
   const [dark, setDark] = useTheme();
   const [doc, setDoc] = useState<DocumentSummary | null>(null);
-  const [provider, setProvider] = useState<MockCollabProvider | null>(null);
+  const [provider, setProvider] = useState<MockCollabProvider | ServerCollabProvider | null>(null);
   const [loadError, setLoadError] = useState('');
   const [tab, setTab] = useState<'output' | 'versions'>('output');
   const [sharing, setSharing] = useState(false);
@@ -32,26 +33,34 @@ export function EditorPage() {
   const runToken = useRef(0);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
 
-  // Load the document record + content, then open the (mock) collaboration session.
+  // Load the document record, then open the collaboration session: the real server when
+  // VITE_COLLAB_URL is set (it loads the content itself), otherwise the in-browser mock.
   useEffect(() => {
     let cancelled = false;
-    let created: MockCollabProvider | null = null;
+    let created: MockCollabProvider | ServerCollabProvider | null = null;
     setDoc(null);
     setProvider(null);
     setLoadError('');
     setRun(null);
 
-    Promise.all([api.getDocument(documentId), api.loadContent(documentId)])
+    Promise.all([api.getDocument(documentId), USE_COLLAB_SERVER ? '' : api.loadContent(documentId)])
       .then(([meta, content]) => {
         if (cancelled) return;
         const me: PresenceUser = { name: user?.name ?? 'You', color: '#3b5bdb', colorLight: '#3b5bdb33' };
-        created = new MockCollabProvider({
-          user: me,
-          initialContent: content,
-          readOnly: meta.role === 'viewer',
-          persist: (text) => api.saveContent(documentId, text),
-        });
-        created.connect();
+        const readOnly = meta.role === 'viewer';
+        if (USE_COLLAB_SERVER) {
+          if (!user) throw new Error('Not signed in.');
+          created = new ServerCollabProvider({ url: COLLAB_URL, documentId, token: user.userId, user: me, readOnly });
+        } else {
+          const mock = new MockCollabProvider({
+            user: me,
+            initialContent: content,
+            readOnly,
+            persist: (text) => api.saveContent(documentId, text),
+          });
+          mock.connect();
+          created = mock;
+        }
         setDoc(meta);
         setProvider(created);
       })
@@ -62,12 +71,13 @@ export function EditorPage() {
       runToken.current++;
       created?.destroy();
     };
-  }, [documentId, user?.name]);
+  }, [documentId, user?.name, user?.userId]);
 
   useEffect(() => {
     if (!provider) return;
     const unsub = provider.subscribe(rerender);
     provider.awareness.on('change', rerender);
+    rerender(); // catch events (first sync) that fired before we subscribed
     return () => {
       unsub();
       provider.awareness.off('change', rerender);
@@ -76,11 +86,12 @@ export function EditorPage() {
 
   useEffect(() => localStorage.setItem(FONT_KEY, String(fontSize)), [fontSize]);
 
-  if (loadError) {
+  const fatalError = loadError || (provider instanceof ServerCollabProvider ? provider.closedReason : '');
+  if (fatalError) {
     return (
       <div className="auth-page">
         <div className="auth-card">
-          <div className="error" role="alert">{loadError}</div>
+          <div className="error" role="alert">{fatalError}</div>
           <Link className="btn wide" to="/">
             Back to documents
           </Link>
@@ -88,7 +99,9 @@ export function EditorPage() {
       </div>
     );
   }
-  if (!doc || !provider) return <div className="auth-page muted">Opening document…</div>;
+  if (!doc || !provider || (provider instanceof ServerCollabProvider && !provider.synced)) {
+    return <div className="auth-page muted">Opening document…</div>;
+  }
 
   const canEdit = doc.role !== 'viewer';
   const people = [...provider.awareness.getStates().entries()]
@@ -102,8 +115,10 @@ export function EditorPage() {
     setRunBusy(true);
     setRun({ jobId: '', status: 'queued', stdout: '', stderr: '', exitCode: null, error: '', startedAt: null, finishedAt: null });
     try {
-      // Production: the collab server captures the shared text, writes the queued job and returns jobId.
-      const { jobId } = await api.startRun(documentId, provider!.getText());
+      // The collab server runs its own copy of the shared text, writes the queued job and returns jobId.
+      const { jobId } = provider instanceof ServerCollabProvider
+        ? await provider.request<{ jobId: string }>('run')
+        : await api.startRun(documentId, provider!.getText());
       for (;;) {
         const status = await api.getRun(documentId, jobId);
         if (token !== runToken.current) return;
@@ -169,16 +184,20 @@ export function EditorPage() {
             <button onClick={() => (provider.status === 'disconnected' ? provider.connect() : provider.disconnect())}>
               {provider.status === 'disconnected' ? 'Reconnect' : 'Drop connection'}
             </button>
-            <button onClick={() => provider.simulatePeerEdit()}>Simulate collaborator edit</button>
-            <button
-              disabled={!canEdit}
-              onClick={() => {
-                provider.failNextSave = true;
-                rerender();
-              }}
-            >
-              {provider.failNextSave ? 'Next save will fail ✓' : 'Fail the next save'}
-            </button>
+            {provider instanceof MockCollabProvider && (
+              <>
+                <button onClick={() => provider.simulatePeerEdit()}>Simulate collaborator edit</button>
+                <button
+                  disabled={!canEdit}
+                  onClick={() => {
+                    provider.failNextSave = true;
+                    rerender();
+                  }}
+                >
+                  {provider.failNextSave ? 'Next save will fail ✓' : 'Fail the next save'}
+                </button>
+              </>
+            )}
           </div>
         </details>
 
@@ -201,7 +220,7 @@ export function EditorPage() {
       </header>
       <LocalNotice />
 
-      {!canEdit && <div className="banner">{USE_LOCAL_API
+      {!canEdit && <div className="banner">{USE_LOCAL_API && !USE_COLLAB_SERVER
         ? 'You have view-only access. Reload to see saved changes from other test users.'
         : 'You have view-only access. Edits by others still appear live.'}</div>}
 
@@ -222,8 +241,13 @@ export function EditorPage() {
             <VersionPanel
               documentId={documentId}
               canEdit={canEdit}
-              getCurrentText={() => provider.getText()}
-              onRestore={(content) => provider.replaceContent(content)}
+              saveVersion={(label) => provider instanceof ServerCollabProvider
+                ? provider.request<VersionMeta>('saveVersion', { label })
+                : api.createVersion(documentId, label, provider.getText())}
+              restore={async (versionId, content) => {
+                if (provider instanceof ServerCollabProvider) await provider.request('restoreVersion', { versionId });
+                else provider.replaceContent(content);
+              }}
             />
           )}
         </aside>

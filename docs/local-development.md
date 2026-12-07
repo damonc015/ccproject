@@ -6,6 +6,32 @@
 - Two terminals, starting at the repository root. Commands below use Bash.
 - This is a local demo with impersonated identities, not a deployable auth service.
 
+## Quick start with Docker
+
+With Docker Desktop running, from the repository root:
+
+```bash
+docker compose up --build
+```
+
+This seeds the database, starts the API with the collaboration stub on
+`http://127.0.0.1:3001`, and serves the frontend in local API mode on
+`http://localhost:5180`. No Node.js install, `npm ci` or `.env.local` is needed.
+Code changes in `backend/` and `frontend/` reload automatically. Data persists in
+`backend/.data/`, shared with the non-Docker flow below. Stop with `docker compose down`.
+Later runs only need `docker compose up`. After a `package.json` or
+`package-lock.json` change, run `docker compose up --build -V` so the containers
+get a fresh `node_modules`.
+
+It also starts Person 2's collaboration server on `ws://127.0.0.1:1234`
+(see `collab-server/README.md`), but the editor uses the in-browser mock collaborator
+by default. To switch the editor to the server, uncomment `VITE_COLLAB_URL` in
+`compose.yaml` and run `docker compose up -d frontend`: edits then appear live in
+other browsers, and the server saves, versions, restores and starts runs.
+
+Ports bind to `127.0.0.1` only, because the API trusts the `X-Dev-User-Id` header.
+The manual setup below still works and uses port 5173.
+
 ## Backend
 
 ```bash

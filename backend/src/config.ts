@@ -9,6 +9,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
   }
   return {
     port,
+    host: env.HOST ?? '127.0.0.1',
     databasePath: env.DB_PATH ?? '.data/ccproject.sqlite',
     frontendOrigins: (env.FRONTEND_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173').split(',').map(s => s.trim()),
     enableCollabStub: env.ENABLE_COLLAB_STUB === 'true',
