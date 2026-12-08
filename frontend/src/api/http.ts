@@ -1,21 +1,38 @@
+import { getCognitoIdToken } from '../auth/cognito';
 import { getSessionUser } from '../auth/session';
+import { USE_MOCK_AUTH } from '../config';
 import { ApiError, type Api } from './types';
 
-// Local identity adapter only. Cognito production authentication belongs to Person 1.
+async function authHeaders(): Promise<Record<string, string>> {
+  if (USE_MOCK_AUTH) {
+    const user = getSessionUser();
+    if (!user) throw new ApiError(401, 'Not signed in.');
+    return { 'X-Dev-User-Id': user.userId };
+  }
+  try {
+    const token = await getCognitoIdToken();
+    return { Authorization: `Bearer ${token}` };
+  } catch {
+    throw new ApiError(401, 'Not signed in.');
+  }
+}
+
 export function createHttpApi(baseUrl: string): Api {
   const base = baseUrl.replace(/\/$/, '');
   async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-    const user = getSessionUser();
-    if (!user) throw new ApiError(401, 'Not signed in.');
+    const headers: Record<string, string> = {
+      ...(await authHeaders()),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    };
     let response: Response;
     try {
       response = await fetch(base + path, {
         method,
-        headers: { 'X-Dev-User-Id': user.userId, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+        headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
-      throw new ApiError(0, 'Cannot reach the local API. Check that the backend is running.');
+      throw new ApiError(0, 'Cannot reach the API. Check that the backend is running.');
     }
     if (!response.ok) {
       const payload = await response.json().catch(() => null);

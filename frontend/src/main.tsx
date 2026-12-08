@@ -8,7 +8,9 @@ import { EditorPage } from './pages/EditorPage';
 import './styles.css';
 
 function Protected({ children }: { children: JSX.Element }) {
-  return useAuth().user ? children : <Navigate to="/login" replace />;
+  const { user, loading } = useAuth();
+  if (loading) return <div className="auth-page muted">Checking session…</div>;
+  return user ? children : <Navigate to="/login" replace />;
 }
 
 // HashRouter keeps deep links working on S3/CloudFront without rewrite rules.

@@ -29,7 +29,11 @@ export function Login() {
       else if (mode === 'signup') {
         await auth.signUp(email, password, name);
         setMode('confirm');
-      } else await auth.confirmSignUp(email, code);
+      } else {
+        await auth.confirmSignUp(email, code);
+        if (!USE_MOCK_AUTH && password) await auth.signIn(email, password);
+        else if (!USE_MOCK_AUTH) setMode('signin');
+      }
     } catch (err) {
       setError(errMsg(err));
     } finally {
@@ -75,7 +79,11 @@ export function Login() {
               Verification code
               <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoFocus required />
             </label>
-            <p className="hint">Demo mode: no email is sent. The code is {DEMO_CONFIRM_CODE}.</p>
+            <p className="hint">
+              {USE_MOCK_AUTH
+                ? `Demo mode: no email is sent. The code is ${DEMO_CONFIRM_CODE}.`
+                : 'Check your email for the 6-digit verification code.'}
+            </p>
           </>
         ) : (
           <>
