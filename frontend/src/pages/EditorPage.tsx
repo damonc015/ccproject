@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, type DocumentSummary, type RunStatus, type VersionMeta } from '../api';
 import { useAuth } from '../auth/AuthContext';
+import { getCognitoIdToken } from '../auth/cognito';
 import { MockCollabProvider, type PresenceUser } from '../collab/mockProvider';
 import { ServerCollabProvider } from '../collab/serverProvider';
 import { Editor } from '../components/Editor';
@@ -9,7 +10,7 @@ import { RunPanel } from '../components/RunPanel';
 import { ShareDialog } from '../components/ShareDialog';
 import { VersionPanel } from '../components/VersionPanel';
 import { LocalNotice } from '../components/LocalNotice';
-import { COLLAB_URL, USE_COLLAB_SERVER, USE_LOCAL_API } from '../config';
+import { COLLAB_URL, USE_COLLAB_SERVER, USE_LOCAL_API, USE_MOCK_AUTH } from '../config';
 import { errMsg, useTheme } from '../util';
 
 const CONN_TEXT = { connecting: 'Connecting…', connected: 'Connected', disconnected: 'Disconnected' };
@@ -43,14 +44,18 @@ export function EditorPage() {
     setLoadError('');
     setRun(null);
 
-    Promise.all([api.getDocument(documentId), USE_COLLAB_SERVER ? '' : api.loadContent(documentId)])
-      .then(([meta, content]) => {
+    const collabTokenPromise = USE_COLLAB_SERVER
+      ? (USE_MOCK_AUTH ? Promise.resolve(user?.userId ?? '') : getCognitoIdToken())
+      : Promise.resolve('');
+
+    Promise.all([api.getDocument(documentId), USE_COLLAB_SERVER ? '' : api.loadContent(documentId), collabTokenPromise])
+      .then(([meta, content, collabToken]) => {
         if (cancelled) return;
         const me: PresenceUser = { name: user?.name ?? 'You', color: '#3b5bdb', colorLight: '#3b5bdb33' };
         const readOnly = meta.role === 'viewer';
         if (USE_COLLAB_SERVER) {
-          if (!user) throw new Error('Not signed in.');
-          created = new ServerCollabProvider({ url: COLLAB_URL, documentId, token: user.userId, user: me, readOnly });
+          if (!user || !collabToken) throw new Error('Not signed in.');
+          created = new ServerCollabProvider({ url: COLLAB_URL, documentId, token: collabToken, user: me, readOnly });
         } else {
           const mock = new MockCollabProvider({
             user: me,

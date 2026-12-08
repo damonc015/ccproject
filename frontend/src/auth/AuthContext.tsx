@@ -1,7 +1,14 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { User } from '../api/types';
 import { getSessionUser, setSessionUser, userIdFor } from './session';
-import { USE_LOCAL_API } from '../config';
+import {
+  cognitoConfirmSignUp,
+  cognitoSignIn,
+  cognitoSignOut,
+  cognitoSignUp,
+  restoreCognitoSession,
+} from './cognito';
+import { USE_LOCAL_API, USE_MOCK_AUTH } from '../config';
 
 // Mock of the Cognito flow: signUp -> confirmSignUp(code) -> signIn -> signOut.
 // The method names match what the real Cognito client will expose, so pages
@@ -41,6 +48,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface AuthValue {
   user: User | null;
+  loading: boolean;
   signIn(email: string, password: string): Promise<void>;
   signUp(email: string, password: string, name: string): Promise<void>;
   confirmSignUp(email: string, code: string): Promise<void>;
@@ -50,7 +58,26 @@ interface AuthValue {
 const AuthCtx = createContext<AuthValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(() => getSessionUser());
+  const [user, setUser] = useState<User | null>(() => (USE_MOCK_AUTH ? getSessionUser() : null));
+  const [loading, setLoading] = useState(!USE_MOCK_AUTH);
+
+  useEffect(() => {
+    if (USE_MOCK_AUTH) return;
+    let cancelled = false;
+    restoreCognitoSession()
+      .then((res) => {
+        if (!cancelled) setUser(res?.user ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const startSession = useCallback((u: StoredUser) => {
     const next: User = { userId: userIdFor(u.email), email: u.email, name: u.name };
@@ -61,7 +88,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthValue>(
     () => ({
       user,
+      loading,
       async signIn(email, password) {
+        if (!USE_MOCK_AUTH) {
+          const signedIn = await cognitoSignIn(email, password);
+          setUser(signedIn);
+          return;
+        }
         await wait(500);
         const found = loadUsers()[email.trim().toLowerCase()];
         if (!found) throw new Error('No account found for this email.');
@@ -70,6 +103,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         startSession(found);
       },
       async signUp(email, password, name) {
+        if (!USE_MOCK_AUTH) {
+          await cognitoSignUp(email, password, name);
+          return;
+        }
         if (USE_LOCAL_API) throw new Error('Use a seeded test account in local API mode.');
         await wait(500);
         const key = email.trim().toLowerCase();
@@ -81,6 +118,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         saveUsers(users);
       },
       async confirmSignUp(email, code) {
+        if (!USE_MOCK_AUTH) {
+          await cognitoConfirmSignUp(email, code);
+          return;
+        }
         await wait(400);
         const key = email.trim().toLowerCase();
         const users = loadUsers();
@@ -91,11 +132,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         startSession(users[key]);
       },
       signOut() {
+        if (!USE_MOCK_AUTH) cognitoSignOut();
         setSessionUser(null);
         setUser(null);
       },
     }),
-    [user, startSession],
+    [user, loading, startSession],
   );
 
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
