@@ -17,6 +17,8 @@ const server = await createCollabServer({
   address: env.HOST ?? '127.0.0.1',
   debounce: int('DEBOUNCE_MS', 2000),
   maxDebounce: int('MAX_DEBOUNCE_MS', 10000),
-  recheckMs: int('RECHECK_MS', 30000),
+  recheckMs: int('RECHECK_MS', 300_000),
+  internalSecret: env.COLLAB_NOTIFY_SECRET || undefined,
+  demoTools: env.DEMO_TOOLS === 'true',
 });
 console.log(`Collaboration server: ws://${server.address.address}:${server.address.port} (local backend)`);

@@ -1,4 +1,4 @@
-import { test, beforeEach, afterEach } from 'node:test';
+import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Y from 'yjs';
 import { createCollabServer, applyTextDiff, MAX_CODE_LENGTH } from '../src/server.js';
@@ -18,7 +18,9 @@ async function open(documentId: string, token: string) {
 beforeEach(async () => {
   backend = new FakeBackend()
     .user('t-owner', 'owner').user('t-editor', 'editor').user('t-viewer', 'viewer').user('t-out', 'outsider')
-    .grant('doc1', 'owner', 'owner').grant('doc1', 'editor', 'editor').grant('doc1', 'viewer', 'viewer');
+    .user('t-commenter', 'commenter')
+    .grant('doc1', 'owner', 'owner').grant('doc1', 'editor', 'editor').grant('doc1', 'viewer', 'viewer')
+    .grant('doc1', 'commenter', 'commenter');
   server = await createCollabServer({ backend, port: 0, debounce: 50, maxDebounce: 200, recheckMs: 100 });
   url = `ws://127.0.0.1:${server.address.port}`;
 });
@@ -87,6 +89,20 @@ test('viewers cannot save, restore or run', async () => {
   }
   assert.equal(backend.versions.size, 0);
   assert.equal(backend.runs.length, 0);
+});
+
+test('commenters are read-only: edits are dropped and they cannot save, restore or run', async () => {
+  const owner = await open('doc1', 't-owner');
+  const c = await open('doc1', 't-commenter');
+  c.text.insert(0, 'hacked');
+  owner.text.insert(0, 'ok');
+  await until(() => c.text.toString().includes('ok'));
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(owner.text.toString(), 'ok');
+  for (const type of ['saveVersion', 'restoreVersion', 'run']) {
+    const reply = await c.request({ type, label: 'x', versionId: 'v1' });
+    assert.equal(reply.error?.code, 'FORBIDDEN', type);
+  }
 });
 
 test('restoreVersion snapshots the current text first, then all clients converge on the version', async () => {
@@ -235,4 +251,186 @@ test('applyTextDiff handles empty, identical and fully different text', () => {
   applyTextDiff(text, 'aaa');
   applyTextDiff(text, 'aa');
   assert.equal(text.toString(), 'aa');
+});
+
+describe('access-changed push (invalidation) with a slow safety re-check', () => {
+  let push: Awaited<ReturnType<typeof createCollabServer>>;
+  let pushUrl: string;
+  const own: Client[] = [];
+  const post = (body: unknown, secret?: string) =>
+    fetch(`http://127.0.0.1:${push.address.port}/internal/access-changed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(secret ? { 'X-Internal-Secret': secret } : {}) },
+      body: JSON.stringify(body),
+    });
+  const openPush = async (token: string) => {
+    const c = await connect(pushUrl, 'doc1', token);
+    own.push(c);
+    return c;
+  };
+
+  beforeEach(async () => {
+    // A re-check interval far longer than the test, so only the push can explain a change.
+    push = await createCollabServer({ backend, port: 0, debounce: 50, maxDebounce: 200, recheckMs: 600_000, internalSecret: 'sek' });
+    pushUrl = `ws://127.0.0.1:${push.address.port}`;
+  });
+  afterEach(async () => {
+    own.splice(0).forEach((c) => c.close());
+    await push.destroy();
+  });
+
+  test('a downgrade applies at once: the user is told and further edits are dropped', async () => {
+    const owner = await openPush('t-owner');
+    const editor = await openPush('t-editor');
+    backend.grant('doc1', 'editor', 'viewer');
+    assert.equal((await post({ documentId: 'doc1' }, 'sek')).status, 204);
+    await until(() => editor.stateless.some((p) => JSON.parse(p).type === 'roleChanged' && JSON.parse(p).role === 'viewer'));
+    editor.text.insert(0, 'late');
+    owner.text.insert(0, 'ok');
+    await until(() => editor.text.toString().includes('ok'));
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(owner.text.toString(), 'ok');
+  });
+
+  test('an upgrade applies at once and edits start flowing', async () => {
+    const owner = await openPush('t-owner');
+    const viewer = await openPush('t-viewer');
+    backend.grant('doc1', 'viewer', 'editor');
+    await post({ documentId: 'doc1' }, 'sek');
+    await until(() => viewer.stateless.some((p) => JSON.parse(p).type === 'roleChanged' && JSON.parse(p).role === 'editor'));
+    viewer.text.insert(0, 'now allowed');
+    await until(() => owner.text.toString() === 'now allowed');
+  });
+
+  test('removed users are disconnected at once', async () => {
+    const editor = await openPush('t-editor');
+    let closed = false;
+    editor.provider.on('close', () => { closed = true; });
+    backend.grant('doc1', 'editor', null);
+    await post({ documentId: 'doc1' }, 'sek');
+    await until(() => closed);
+  });
+
+  test('the endpoint needs the shared secret and a document id; unchanged roles get no message', async () => {
+    const editor = await openPush('t-editor');
+    backend.grant('doc1', 'editor', 'viewer');
+    assert.equal((await post({ documentId: 'doc1' })).status, 401);
+    assert.equal((await post({ documentId: 'doc1' }, 'wrong')).status, 401);
+    assert.equal((await post({}, 'sek')).status, 400);
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(editor.stateless.filter((p) => JSON.parse(p).type === 'roleChanged').length, 0);
+    backend.grant('doc1', 'editor', 'editor');
+    assert.equal((await post({ documentId: 'doc1' }, 'sek')).status, 204);
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(editor.stateless.filter((p) => JSON.parse(p).type === 'roleChanged').length, 0);
+  });
+
+  test('a deleted document closes every session as deleted, saves nothing more, and its state is removed', async () => {
+    const owner = await openPush('t-owner');
+    const editor = await openPush('t-editor');
+    owner.text.insert(0, 'x = 1');
+    await until(() => backend.log.includes('save:doc1'));
+    const reasons: string[] = [];
+    editor.provider.on('close', ({ event }: { event: { reason: string } }) => reasons.push(event.reason));
+    editor.text.insert(0, 'pending edit '); // a save is now scheduled
+    backend.grant('doc1', 'owner', null).grant('doc1', 'editor', null);
+    assert.equal((await post({ documentId: 'doc1', deleted: true }, 'sek')).status, 204);
+    await until(() => reasons.includes('Document deleted'));
+    await new Promise((r) => setTimeout(r, 400)); // longer than the save debounce
+    const last = backend.log.lastIndexOf('delete:doc1');
+    assert.ok(last >= 0, 'state deleted');
+    assert.deepEqual(backend.log.slice(last + 1).filter((e) => e.endsWith(':doc1')), [], 'nothing saved after the delete');
+    assert.equal(backend.states.has('doc1'), false);
+  });
+
+  test('a save already in flight finishes before the state is deleted, so nothing is orphaned', async () => {
+    const owner = await openPush('t-owner');
+    owner.text.insert(0, 'first');
+    await until(() => backend.log.includes('save:doc1'));
+    backend.saveDelayMs = 150;
+    owner.text.insert(0, 'second ');
+    await until(() => backend.log.filter((e) => e === 'save-start:doc1').length === 2);
+    backend.grant('doc1', 'owner', null);
+    await post({ documentId: 'doc1', deleted: true }, 'sek');
+    await until(() => backend.log.includes('delete:doc1'));
+    const order = backend.log.filter((e) => e.endsWith(':doc1'));
+    assert.deepEqual(order.slice(-2), ['save:doc1', 'delete:doc1']);
+    assert.equal(backend.states.has('doc1'), false);
+  });
+
+  test('a removed user (document still exists) is closed as revoked, and the state is kept', async () => {
+    const owner = await openPush('t-owner');
+    owner.text.insert(0, 'keep me');
+    await until(() => backend.log.includes('save:doc1'));
+    const editor = await openPush('t-editor');
+    const reasons: string[] = [];
+    editor.provider.on('close', ({ event }: { event: { reason: string } }) => reasons.push(event.reason));
+    backend.grant('doc1', 'editor', null);
+    await post({ documentId: 'doc1', deleted: false }, 'sek');
+    await until(() => reasons.length > 0);
+    assert.deepEqual(reasons, ['Access revoked']);
+    assert.equal(backend.log.includes('delete:doc1'), false);
+    assert.equal(backend.states.has('doc1'), true);
+  });
+
+  test('without a configured secret the endpoint does not exist', async () => {
+    const plain = await createCollabServer({ backend, port: 0, recheckMs: 600_000 });
+    try {
+      const res = await fetch(`http://127.0.0.1:${plain.address.port}/internal/access-changed`, { method: 'POST', body: '{}' });
+      assert.equal(res.status, 404);
+    } finally {
+      await plain.destroy();
+    }
+  });
+});
+
+describe('demo tools (DEMO_TOOLS=true only)', () => {
+  let demo: Awaited<ReturnType<typeof createCollabServer>>;
+  const own: Client[] = [];
+  const openDemo = async (token: string) => {
+    const c = await connect(`ws://127.0.0.1:${demo.address.port}`, 'doc1', token);
+    own.push(c);
+    return c;
+  };
+  beforeEach(async () => {
+    demo = await createCollabServer({ backend, port: 0, debounce: 50, maxDebounce: 200, recheckMs: 600_000, demoTools: true });
+  });
+  afterEach(async () => {
+    own.splice(0).forEach((c) => c.close());
+    await demo.destroy();
+  });
+
+  test('failNextSave makes the next save fail (clients see saveFailed), then saves recover', async () => {
+    const a = await openDemo('t-editor');
+    assert.equal((await a.request({ type: 'failNextSave' })).ok, true);
+    a.text.insert(0, 'x');
+    await until(() => a.stateless.some((p) => JSON.parse(p).type === 'saveFailed'));
+    assert.equal(backend.texts.get('doc1'), undefined);
+    assert.equal((await a.request({ type: 'saveNow' })).ok, true);
+    assert.equal(backend.texts.get('doc1'), 'x');
+  });
+
+  test('run passes a simulated outcome to the backend', async () => {
+    const a = await openDemo('t-editor');
+    a.text.insert(0, 'print(1)');
+    await until(() => demo.hocuspocus.documents.get('doc1')?.getText('code').toString() === 'print(1)');
+    assert.equal((await a.request({ type: 'run', simulate: 'TIMEOUT' })).ok, true);
+    assert.equal(backend.runs.at(-1)?.simulate, 'TIMEOUT');
+    await a.request({ type: 'run', simulate: 'rm -rf' });
+    assert.equal(backend.runs.at(-1)?.simulate, undefined, 'unknown outcomes are dropped');
+  });
+
+  test('viewers cannot use demo tools either', async () => {
+    const v = await openDemo('t-viewer');
+    assert.equal((await v.request({ type: 'failNextSave' })).error?.code, 'FORBIDDEN');
+  });
+});
+
+test('without DEMO_TOOLS, demo requests are refused and simulated runs are ignored', async () => {
+  const a = await open('doc1', 't-editor');
+  assert.equal((await a.request({ type: 'failNextSave' })).error?.code, 'BAD_REQUEST');
+  a.text.insert(0, 'print(1)');
+  await until(() => server.hocuspocus.documents.get('doc1')?.getText('code').toString() === 'print(1)');
+  await a.request({ type: 'run', simulate: 'TIMEOUT' });
+  assert.equal(backend.runs.at(-1)?.simulate, undefined);
 });

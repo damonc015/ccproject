@@ -8,9 +8,13 @@ export class FakeBackend implements Backend {
   states = new Map<string, Uint8Array>();
   texts = new Map<string, string>();
   versions = new Map<string, { meta: VersionMeta; text: string }>();
-  runs: Array<{ documentId: string; caller: Caller; code: string }> = [];
+  runs: Array<{ documentId: string; caller: Caller; code: string; simulate?: string }> = [];
   saves = 0;
   failSaves = false;
+  /** Slows saves down, to test a deletion that arrives while a save is in flight. */
+  saveDelayMs = 0;
+  /** Order of storage operations, e.g. ['save:doc1', 'delete:doc1']. */
+  log: string[] = [];
   lastSaveCaller?: Caller;
 
   user(token: string, userId: string) { this.tokens.set(token, userId); return this; }
@@ -27,10 +31,18 @@ export class FakeBackend implements Backend {
   async loadState(documentId: string) { return this.states.get(documentId) ?? null; }
   async saveState(documentId: string, state: Uint8Array, text: string, caller?: Caller) {
     if (this.failSaves) throw new Error('disk full');
+    this.log.push(`save-start:${documentId}`);
+    if (this.saveDelayMs) await new Promise((r) => setTimeout(r, this.saveDelayMs));
+    this.log.push(`save:${documentId}`);
     this.saves++;
     this.lastSaveCaller = caller;
     this.states.set(documentId, state);
     this.texts.set(documentId, text);
+  }
+  async deleteState(documentId: string) {
+    this.log.push(`delete:${documentId}`);
+    this.states.delete(documentId);
+    this.texts.delete(documentId);
   }
   async createVersion(documentId: string, caller: Caller, label: string, text: string) {
     const meta: VersionMeta = { versionId: `v${this.versions.size + 1}`, documentId, label,
@@ -43,8 +55,8 @@ export class FakeBackend implements Backend {
     if (!v || v.meta.documentId !== documentId) throw new Error('VERSION_NOT_FOUND');
     return v.text;
   }
-  async enqueueRun(documentId: string, caller: Caller, code: string) {
-    this.runs.push({ documentId, caller, code });
+  async enqueueRun(documentId: string, caller: Caller, code: string, simulate?: string) {
+    this.runs.push({ documentId, caller, code, ...(simulate ? { simulate } : {}) });
     return `job-${this.runs.length}`;
   }
 }

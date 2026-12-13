@@ -92,6 +92,15 @@ test('saveState writes the Yjs state and the plain text', async () => {
   assert.deepEqual(new Uint8Array(readFileSync(join(dir, 'doc_demo', 'state.bin'))), Y.encodeStateAsUpdate(doc));
 });
 
+test('deleteState removes the document folder, and is safe to repeat', async () => {
+  await backend.saveState('doc_demo', new Uint8Array([1]), 'a = 1');
+  assert.equal(existsSync(join(dir, 'doc_demo')), true);
+  await backend.deleteState('doc_demo');
+  assert.equal(existsSync(join(dir, 'doc_demo')), false);
+  await backend.deleteState('doc_demo');
+  await assert.rejects(backend.deleteState('../etc'), /Invalid document id/);
+});
+
 test('saveState mirrors the text to the local API as the last editor', async () => {
   await backend.saveState('doc_demo', new Uint8Array([0, 0]), 'mirrored', demo);
   const put = calls.find((c) => c.method === 'PUT');
