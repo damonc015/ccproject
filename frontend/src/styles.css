@@ -1,0 +1,161 @@
+@import 'tailwindcss';
+
+/* dark: variant follows the app's data-theme attribute (set by useTheme), not the OS setting. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+/* Self-hosted from the official releases (rsms/inter v4.1, JetBrains/JetBrainsMono v2.304); OFL licenses alongside. */
+@font-face {
+  font-family: 'Inter';
+  src: url('./assets/fonts/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./assets/fonts/JetBrainsMono-Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./assets/fonts/JetBrainsMono-MediumItalic.woff2') format('woff2');
+  font-weight: 500;
+  font-style: italic;
+  font-display: swap;
+}
+
+/* One Light. Token names follow shadcn/ui (background, card, muted, primary, ...). */
+:root {
+  --background: #e9e9eb;
+  --foreground: #24262c;
+  --card: #fcfcfc;
+  --muted: #e2e2e5;
+  --muted-foreground: #4d505a;
+  --border: #cbcbd0;
+  --input: #8d8e96; /* control borders: darker than --border so buttons and fields stand out */
+  --primary: #2f5bcc;
+  --primary-foreground: #ffffff;
+  --ring: #2f5bcc;
+  --destructive: #a8322a;
+  --ok: #2c662b;
+  --ok-bg: #e1efe0;
+  --warn: #664400;
+  --warn-bg: #f2e6cf;
+  --bad: #a8322a;
+  --bad-bg: #f9e1de;
+  /* Syntax, six token colors (used by Editor.tsx) */
+  --syn-kw: #8f1f8d;
+  --syn-fn: #2f5fd0;
+  --syn-num: #855a00;
+  --syn-str: #3a7d39;
+  --syn-type: #8a5c00;
+  --syn-op: #006f9e;
+  --syn-comment: #6c6d74;
+  color-scheme: light;
+}
+
+/* One Dark */
+:root[data-theme='dark'] {
+  --background: #1b1e23;
+  --foreground: #e8eaee;
+  --card: #262a31;
+  --muted: #30353e;
+  --muted-foreground: #b4b9c2;
+  --border: #454b58;
+  --input: #6f7684;
+  --primary: #74baf5;
+  --primary-foreground: #1b1e23;
+  --ring: #74baf5;
+  --destructive: #ef7d86;
+  --ok: #a9d48a;
+  --ok-bg: #2c3b29;
+  --warn: #efcb87;
+  --warn-bg: #3f3726;
+  --bad: #ef7d86;
+  --bad-bg: #43282c;
+  --syn-kw: #d690ea;
+  --syn-fn: #74baf5;
+  --syn-num: #e2ac78;
+  --syn-str: #aad48c;
+  --syn-type: #eecb8b;
+  --syn-op: #69c8d4;
+  --syn-comment: #9399a4;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-ok: var(--ok);
+  --color-ok-bg: var(--ok-bg);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-bad: var(--bad);
+  --color-bad-bg: var(--bad-bg);
+}
+
+/* static: always emitted as CSS variables, because Editor.tsx reads --font-mono directly. */
+@theme static {
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-background font-sans text-sm text-foreground antialiased;
+    line-height: 1.45;
+    font-weight: 450; /* Inter is variable, so in-between weights work */
+  }
+  * { @apply border-border; }
+}
+
+/* CodeMirror fills its card; focus is shown by the cursor, not an outline. */
+/* Commented lines (editor and old-version preview): a tinted band with an accent bar on the left. */
+.cm-comment-line,
+.comment-line {
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+.cm-comment-line.cm-comment-line-active {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+/* Comment pencil next to a selection: a bordered button that stands out from the editor. */
+.cm-comment-pencil {
+  position: fixed;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid var(--primary);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--primary);
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.15);
+}
+.cm-comment-pencil[hidden] { display: none; }
+.cm-comment-pencil:hover { background: var(--primary); color: var(--primary-foreground); }
+
+/* While selecting, the whole selection shares one color; the active-line gray shows only for a plain cursor. */
+.cm-editor.cm-selecting .cm-activeLine,
+.cm-editor.cm-selecting .cm-activeLineGutter {
+  background-color: transparent;
+}
+
+.editor-host .cm-editor { height: 100%; }
+.editor-host .cm-editor.cm-focused { outline: none; }
