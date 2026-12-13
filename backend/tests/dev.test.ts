@@ -38,3 +38,25 @@ test('stub enforces read and write roles, revocation and request limits', async 
   await as('grace').put('/dev/documents/doc_demo/content').send({ content: 'x' }).expect(404);
   await as().post('/dev/documents/doc_demo/runs').send({ code: 'x'.repeat(7001) }).expect(400);
 });
+
+test('local run stub can record a simulated outcome for demos', async t => {
+  const { as, db } = fixture(t, true);
+  const cases = [
+    ['NONZERO_EXIT', 1, 'Traceback'],
+    ['TIMEOUT', 124, ''],
+    ['CODE_TOO_LARGE', null, ''],
+    ['DISPATCH_FAILED', null, ''],
+  ] as const;
+  for (const [simulate, exitCode, stderr] of cases) {
+    const { jobId } = (await as().post('/dev/documents/doc_demo/runs').send({ code: 'print(1)', simulate }).expect(201)).body;
+    const row = db.prepare('SELECT status, error, exitCode, stderr FROM runs WHERE jobId = ?').get(jobId) as
+      { status: string; error: string; exitCode: number | null; stderr: string };
+    assert.equal(row.status, 'failed', simulate);
+    assert.equal(row.error, simulate);
+    assert.equal(row.exitCode, exitCode, simulate);
+    assert.ok(row.stderr.includes(stderr), simulate);
+  }
+  const normal = (await as().post('/dev/documents/doc_demo/runs').send({ code: 'print(1)' }).expect(201)).body;
+  assert.equal((db.prepare('SELECT status FROM runs WHERE jobId = ?').get(normal.jobId) as { status: string }).status, 'completed');
+  await as().post('/dev/documents/doc_demo/runs').send({ code: 'x', simulate: 'HACKED' }).expect(400);
+});
