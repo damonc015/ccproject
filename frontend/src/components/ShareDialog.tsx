@@ -2,6 +2,14 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, type Collaborator, type Role } from '../api';
 import { errMsg } from '../util';
 import { Modal } from './Modal';
+import { Badge, roleTone } from './ui/badge';
+import { Button } from './ui/button';
+import { ErrorText } from './ui/feedback';
+import { IconX } from './ui/icons';
+import { Input } from './ui/input';
+import { Select } from './ui/select';
+
+const ROLE_OPTIONS: { value: Role; label: string }[] = [{ value: 'editor', label: 'Editor' }, { value: 'commenter', label: 'Commenter' }, { value: 'viewer', label: 'Viewer' }];
 
 interface Props {
   documentId: string;
@@ -47,55 +55,55 @@ export function ShareDialog({ documentId, myRole, onClose }: Props) {
 
   return (
     <Modal title="Share document" onClose={onClose}>
-      <div className="stack">
+      <div className="flex flex-col gap-3.5">
         {isOwner ? (
-          <form className="row" onSubmit={add}>
-            <input type="email" className="grow" placeholder="Add people by email" value={email} onChange={(e) => setEmail(e.target.value)} required aria-label="Email to share with" />
-            <select value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="Role">
-              <option value="editor">Editor</option>
-              <option value="viewer">Viewer</option>
-            </select>
-            <button className="btn primary">Share</button>
+          <form className="flex items-center gap-2" onSubmit={add}>
+            <Input type="email" className="flex-1" placeholder="Add people by email" value={email} onChange={(e) => setEmail(e.target.value)} required aria-label="Email to share with" />
+            <Select<Role> label="Role" value={role} onValueChange={setRole} options={ROLE_OPTIONS} className="w-[130px]" />
+            <Button>Share</Button>
           </form>
         ) : (
-          <p className="hint">Only the owner can change who has access.</p>
+          <p className="text-[12.5px] text-muted-foreground">Only the owner can change who has access.</p>
         )}
 
-        {error && <div className="error" role="alert">{error}</div>}
+        {error && <ErrorText>{error}</ErrorText>}
 
-        <ul className="people">
-          {people === null && <li className="muted">Loading…</li>}
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {people === null && <li className="text-muted-foreground">Loading…</li>}
           {people?.map((p) => (
-            <li key={p.userId}>
-              <span className="avatar">{p.name[0]?.toUpperCase()}</span>
-              <span className="grow">
+            <li key={p.userId} className="flex items-center gap-2.5 py-1">
+              <span className="grid size-[30px] flex-none place-items-center rounded-full bg-muted-foreground text-xs font-semibold text-card">
+                {p.name[0]?.toUpperCase()}
+              </span>
+              <span className="min-w-0 flex-1">
                 <strong>{p.name}</strong>
-                <span className="muted block">{p.email}</span>
+                <span className="block text-[12.5px] text-muted-foreground">{p.email}</span>
               </span>
               {isOwner && p.role !== 'owner' ? (
                 <>
-                  <select value={p.role} onChange={(e) => apply(api.shareDocument(documentId, p.email, e.target.value as Role))} aria-label={`Role for ${p.name}`}>
-                    <option value="editor">Editor</option>
-                    <option value="viewer">Viewer</option>
-                  </select>
-                  <button className="btn ghost icon" title="Remove access" aria-label={`Remove ${p.name}`} onClick={() => apply(api.unshareDocument(documentId, p.userId))}>
-                    ✕
-                  </button>
+                  <Select<Role>
+                    label={`Role for ${p.name}`}
+                    value={p.role}
+                    onValueChange={(next) => apply(api.shareDocument(documentId, p.email, next))}
+                    options={ROLE_OPTIONS}
+                    className="w-[130px]"
+                  />
+                  <Button variant="ghost" size="icon" title="Remove access" aria-label={`Remove ${p.name}`} onClick={() => apply(api.unshareDocument(documentId, p.userId))}>
+                    <IconX />
+                  </Button>
                 </>
               ) : (
-                <span className={`badge role-${p.role}`}>{p.role}</span>
+                <Badge tone={roleTone(p.role)}>{p.role}</Badge>
               )}
             </li>
           ))}
         </ul>
 
-        <div className="row end">
-          <button className="btn" onClick={copyLink}>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={copyLink}>
             {copied ? 'Link copied' : 'Copy link'}
-          </button>
-          <button className="btn primary" onClick={onClose}>
-            Done
-          </button>
+          </Button>
+          <Button onClick={onClose}>Done</Button>
         </div>
       </div>
     </Modal>

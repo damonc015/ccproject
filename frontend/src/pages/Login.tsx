@@ -1,13 +1,18 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { DEMO_CONFIRM_CODE, DEMO_EMAIL, useAuth } from '../auth/AuthContext';
 import { USE_MOCK_AUTH, USE_LOCAL_API } from '../config';
+import { Button } from '../components/ui/button';
+import { ErrorText } from '../components/ui/feedback';
+import { Input, Label } from '../components/ui/input';
+import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { errMsg, useTheme } from '../util';
 
 type Mode = 'signin' | 'signup' | 'confirm';
 
 export function Login() {
   const auth = useAuth();
+  const location = useLocation();
   useTheme();
   const [mode, setMode] = useState<Mode>('signin');
   // Mock mode opens with the demo account filled in, so sign-in is one click.
@@ -18,7 +23,10 @@ export function Login() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  if (auth.user) return <Navigate to="/" replace />;
+  // Back to the page that sent us here (a shared link), else the document list. Router state is
+  // set only by Protected, and Navigate stays inside the app, so this cannot redirect off-site.
+  const from = (location.state as { from?: string } | null)?.from;
+  if (auth.user) return <Navigate to={from?.startsWith('/') ? from : '/'} replace />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -51,23 +59,23 @@ export function Login() {
     setError('');
   };
 
-  return (
-    <div className="auth-page">
-      <form className="auth-card" onSubmit={submit}>
-        <div className="brand big">
-          <span className="logo">{'{ }'}</span> CollabCode
-        </div>
-        <p className="muted center">Write and run Python together, live.</p>
+  const hint = 'text-[12.5px] text-muted-foreground';
 
-        {mode !== 'confirm' && (
-          <div className="tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={mode === 'signin'} onClick={() => switchTo('signin')}>
-              Sign in
-            </button>
-            {!USE_LOCAL_API && <button type="button" role="tab" aria-selected={mode === 'signup'} onClick={() => switchTo('signup')}>
-              Create account
-            </button>}
-          </div>
+  return (
+    <div className="grid min-h-full place-items-center p-4">
+      <form className="flex w-full max-w-[380px] flex-col gap-3.5 rounded-xl border bg-card p-7" onSubmit={submit}>
+        <div className="flex items-center justify-center gap-2 text-xl font-bold">
+          <span className="rounded-md bg-primary px-1.5 py-0.5 font-mono text-[0.8em] text-primary-foreground">{'{ }'}</span> CollabCode
+        </div>
+
+        {/* The switcher only appears when registration exists (not with the local API's seeded users). */}
+        {mode !== 'confirm' && !USE_LOCAL_API && (
+          <Tabs value={mode} onValueChange={(v) => switchTo(v as Mode)}>
+            <TabsList>
+              <TabsTrigger value="signin">Sign in</TabsTrigger>
+              <TabsTrigger value="signup">Create account</TabsTrigger>
+            </TabsList>
+          </Tabs>
         )}
 
         {mode === 'confirm' ? (
@@ -75,11 +83,11 @@ export function Login() {
             <p>
               We sent a verification code to <strong>{email}</strong>.
             </p>
-            <label>
+            <Label>
               Verification code
-              <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoFocus required />
-            </label>
-            <p className="hint">
+              <Input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoFocus required />
+            </Label>
+            <p className={hint}>
               {USE_MOCK_AUTH
                 ? `Demo mode: no email is sent. The code is ${DEMO_CONFIRM_CODE}.`
                 : 'Check your email for the 6-digit verification code.'}
@@ -88,18 +96,18 @@ export function Login() {
         ) : (
           <>
             {mode === 'signup' && (
-              <label>
+              <Label>
                 Name
-                <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
-              </label>
+                <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
+              </Label>
             )}
-            <label>
+            <Label>
               Email
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
-            </label>
-            <label>
+              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+            </Label>
+            <Label>
               Password
-              <input
+              <Input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -107,25 +115,25 @@ export function Login() {
                 minLength={8}
                 required
               />
-            </label>
+            </Label>
           </>
         )}
 
-        {error && <div className="error" role="alert">{error}</div>}
+        {error && <ErrorText>{error}</ErrorText>}
 
-        <button className="btn primary wide" disabled={busy}>
+        <Button size="lg" className="w-full" disabled={busy}>
           {busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Verify and continue'}
-        </button>
+        </Button>
 
         {mode === 'signin' && USE_MOCK_AUTH && (
-          <p className="hint center">{USE_LOCAL_API
+          <p className={`${hint} text-center`}>{USE_LOCAL_API
             ? 'Local test accounts: demo@example.com, grace@example.com, linus@example.com, outsider@example.com. Any password of 8+ characters works. Registration is disabled in this mode.'
             : 'Demo mode: the demo account is filled in. Any password of 8+ characters works.'}</p>
         )}
         {mode === 'confirm' && (
-          <button type="button" className="btn ghost wide" onClick={() => switchTo('signup')}>
+          <Button type="button" variant="ghost" className="w-full" onClick={() => switchTo('signup')}>
             Back
-          </button>
+          </Button>
         )}
       </form>
     </div>

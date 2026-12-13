@@ -22,7 +22,10 @@ interface Pending {
 }
 
 const REQUEST_TIMEOUT_MS = 15000;
-const ACCESS_REVOKED = 4403;
+// Hocuspocus delivers a per-document close as code 1000 plus the server's reason, so match the reason.
+const ACCESS_REVOKED_REASON = 'Access revoked';
+const DOCUMENT_DELETED_REASON = 'Document deleted';
+const SLOW_NETWORK_MS = 2000;
 
 export class ServerCollabProvider {
   readonly doc = new Y.Doc();
@@ -38,6 +41,10 @@ export class ServerCollabProvider {
 
   private provider: HocuspocusProvider;
   private listeners = new Set<() => void>();
+  private commentListeners = new Set<() => void>();
+  private roleListeners = new Set<(role: string) => void>();
+  /** Demo: hold every outgoing message for SLOW_NETWORK_MS, so concurrent edits visibly cross. */
+  slowNetwork = false;
   private pending = new Map<string, Pending>();
   private dirty = false;
   private seq = 0;
@@ -60,10 +67,17 @@ export class ServerCollabProvider {
       onStateless: ({ payload }) => this.onMessage(payload),
       onAuthenticationFailed: () => this.close('You no longer have access to this document.'),
       onClose: ({ event }) => {
-        if (event.code === ACCESS_REVOKED) this.close('Your access to this document was removed.');
+        if (event.reason === ACCESS_REVOKED_REASON) this.close('Your access to this document was removed.');
+        else if (event.reason === DOCUMENT_DELETED_REASON) this.close('This document was deleted by its owner.');
       },
     });
     this.awareness = this.provider.awareness!;
+    const socket = this.provider.configuration.websocketProvider as unknown as { send: (message: unknown) => void };
+    const send = socket.send.bind(socket);
+    socket.send = (message) => {
+      if (this.slowNetwork) setTimeout(() => send(message), SLOW_NETWORK_MS);
+      else send(message);
+    };
     this.awareness.setLocalStateField('user', opts.user);
 
     this.doc.on('update', (_update: Uint8Array, origin: unknown) => {
@@ -135,6 +149,11 @@ export class ServerCollabProvider {
       this.pending.delete(message.requestId);
       if (message.ok) waiting.resolve(message.data);
       else waiting.reject(new ApiError(0, message.error?.message ?? 'Request failed.'));
+    } else if (message.type === 'roleChanged' && typeof (message as { role?: unknown }).role === 'string') {
+      const role = (message as { role: string }).role;
+      this.roleListeners.forEach((fn) => fn(role));
+    } else if (message.type === 'commentsChanged') {
+      this.commentListeners.forEach((fn) => fn());
     } else if (message.type === 'saved') {
       // ponytail: a save that started just before our last edit was acknowledged can mark it saved early;
       // the next debounced save (at most a few seconds later) still includes it.
@@ -150,6 +169,27 @@ export class ServerCollabProvider {
     }
   }
 
+  /** Comments are stored over REST; after a write, tell the room (and this page) so everyone re-fetches. */
+  notifyCommentsChanged() {
+    this.provider.sendStateless(JSON.stringify({ type: 'commentsChanged' }));
+    this.commentListeners.forEach((fn) => fn());
+  }
+
+  onCommentsChanged(fn: () => void) {
+    this.commentListeners.add(fn);
+    return () => {
+      this.commentListeners.delete(fn);
+    };
+  }
+
+  /** The server changed this user's role; the page reloads its session with the new role. */
+  onRoleChanged(fn: (role: string) => void) {
+    this.roleListeners.add(fn);
+    return () => {
+      this.roleListeners.delete(fn);
+    };
+  }
+
   private close(reason: string) {
     this.closedReason = reason;
     this.provider.disconnect();
@@ -163,6 +203,8 @@ export class ServerCollabProvider {
     }
     this.pending.clear();
     this.listeners.clear();
+    this.commentListeners.clear();
+    this.roleListeners.clear();
     this.provider.destroy();
     this.doc.destroy();
   }

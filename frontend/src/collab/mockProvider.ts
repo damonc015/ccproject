@@ -9,6 +9,8 @@ export type ConnStatus = 'connecting' | 'connected' | 'disconnected';
 export type SaveStatus = 'saved' | 'saving' | 'failed' | 'pending';
 
 export interface PresenceUser {
+  /** Account ID, so several tabs of one person show as one avatar. */
+  id?: string;
   name: string;
   color: string;
   colorLight: string;
@@ -105,11 +107,33 @@ export class MockCollabProvider {
   }
 
   /** Restore a version: applied as an ordinary edit so every client converges on it. */
+  /** Restore as a minimal edit (like the collab server), so comment anchors on unchanged text survive. */
   replaceContent(content: string) {
+    const current = this.ytext.toString();
+    const max = Math.min(current.length, content.length);
+    let start = 0;
+    while (start < max && current[start] === content[start]) start++;
+    let end = 0;
+    while (end < max - start && current[current.length - 1 - end] === content[content.length - 1 - end]) end++;
+    const high = (code: number) => code >= 0xd800 && code <= 0xdbff; // never split a surrogate pair
+    if (start > 0 && high(current.charCodeAt(start - 1))) start--;
+    if (end > 0 && high(current.charCodeAt(current.length - end - 1))) end--;
     this.doc.transact(() => {
-      this.ytext.delete(0, this.ytext.length);
-      this.ytext.insert(0, content);
+      this.ytext.delete(start, current.length - start - end);
+      this.ytext.insert(start, content.slice(start, content.length - end));
     });
+  }
+
+  /** Single browser: comment changes only need to reach this page's own listeners. */
+  private commentListeners = new Set<() => void>();
+  notifyCommentsChanged() {
+    this.commentListeners.forEach((fn) => fn());
+  }
+  onCommentsChanged(fn: () => void) {
+    this.commentListeners.add(fn);
+    return () => {
+      this.commentListeners.delete(fn);
+    };
   }
 
   /** Demo only: the fake collaborator appends a comment line. */
