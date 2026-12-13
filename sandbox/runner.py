@@ -2,10 +2,17 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 
 MAX_TIMEOUT = 10
 MAX_OUTPUT = 20000
+
+# Interpreted languages only (no compile step): source file name and the command that runs it.
+LANGUAGES = {
+    "python": ("main.py", [sys.executable]),
+    "javascript": ("main.js", ["node"]),
+}
 
 
 def clamp_timeout(raw):
@@ -70,7 +77,13 @@ def main():
     code = os.environ.get("CODE", "")
     stdin_data = os.environ.get("STDIN", "")
     timeout_sec = clamp_timeout(os.environ.get("TIMEOUT_SEC", str(MAX_TIMEOUT)))
-    source_path = "/tmp/main.py"
+    language = os.environ.get("LANGUAGE", "python")
+    if language not in LANGUAGES:
+        # LF4 already rejects these; fail loudly rather than guess an interpreter.
+        record({"status": "failed", "stdout": "", "stderr": "", "exitCode": 2, "error": "BAD_LANGUAGE"})
+        return
+    file_name, command = LANGUAGES[language]
+    source_path = os.path.join(tempfile.mkdtemp(), file_name)
 
     with open(source_path, "w", encoding="utf-8") as source_file:
         source_file.write(code)
@@ -86,7 +99,7 @@ def main():
 
     try:
         completed = subprocess.run(
-            [sys.executable, source_path],
+            command + [source_path],
             input=stdin_data,
             capture_output=True,
             text=True,

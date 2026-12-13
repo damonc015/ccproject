@@ -10,17 +10,11 @@ import {
   UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 
+import { parseMessage, sandboxEnvironment } from "./message.mjs";
+
 const ecs = new ECSClient({});
 const doc = DynamoDBDocumentClient.from(new DynamoDBClient({}));
-const MAX_CODE = 7000;
-const MAX_TIMEOUT = 10;
 const WAIT_MS = 90_000;
-
-function clampTimeout(raw) {
-  const value = Number(raw);
-  if (!Number.isFinite(value)) return MAX_TIMEOUT;
-  return Math.min(MAX_TIMEOUT, Math.max(1, Math.floor(value)));
-}
 
 async function writeFailed(jobId, errorCode) {
   if (!jobId) return;
@@ -85,31 +79,16 @@ async function waitForStop(taskArn) {
 }
 
 async function handleBody(body) {
-  let message;
-  try {
-    message = JSON.parse(body);
-  } catch {
+  const parsed = parseMessage(body);
+  if (!parsed) return;
+  if (parsed.error) {
+    await writeFailed(parsed.jobId, parsed.error);
     return;
   }
+  const { message } = parsed;
+  const { jobId } = message;
 
-  const jobId = typeof message.jobId === "string" ? message.jobId : "";
-  const code = typeof message.code === "string" ? message.code : "";
-  const language = typeof message.language === "string" ? message.language : "";
-
-  if (!jobId || !code) {
-    await writeFailed(jobId, "DISPATCH_FAILED");
-    return;
-  }
-  if (language !== "python") {
-    await writeFailed(jobId, "BAD_LANGUAGE");
-    return;
-  }
-  if (code.length > MAX_CODE) {
-    await writeFailed(jobId, "CODE_TOO_LARGE");
-    return;
-  }
-
-  const claimed = await claim({ ...message, jobId, language });
+  const claimed = await claim(message);
   if (!claimed) return;
 
   let started;
@@ -129,14 +108,7 @@ async function handleBody(body) {
         containerOverrides: [
           {
             name: "sandbox",
-            environment: [
-              { name: "JOB_ID", value: jobId },
-              { name: "TABLE_NAME", value: process.env.TABLE_NAME },
-              { name: "CODE", value: code },
-              { name: "STDIN", value: message.stdin ?? "" },
-              { name: "TIMEOUT_SEC", value: String(clampTimeout(message.timeoutSec)) },
-              { name: "LOCAL_ONLY", value: "0" },
-            ],
+            environment: sandboxEnvironment(message, process.env.TABLE_NAME),
           },
         ],
       },
