@@ -26,14 +26,16 @@ export default defineConfig({
       url: 'http://127.0.0.1:3002/health',
       timeout: 60000,
       reuseExistingServer: false,
-      env: { NODE_ENV: 'test', PORT: '3002', DB_PATH: databasePath, ENABLE_COLLAB_STUB: 'true', FRONTEND_ORIGINS: 'http://127.0.0.1:5174' },
+      env: { NODE_ENV: 'test', PORT: '3002', DB_PATH: databasePath, ENABLE_COLLAB_STUB: 'true', FRONTEND_ORIGINS: 'http://127.0.0.1:5174',
+        COLLAB_NOTIFY_URL: 'http://127.0.0.1:3003/internal/access-changed', COLLAB_NOTIFY_SECRET: 'e2e-internal-secret' },
     },
     {
       command: 'npm --prefix ../collab-server run build && npm --prefix ../collab-server start',
       url: 'http://127.0.0.1:3003/health',
       timeout: 60000,
       reuseExistingServer: false,
-      env: { PORT: '3003', API_BASE_URL: 'http://127.0.0.1:3002', DATA_DIR: collabDataDir, DEBOUNCE_MS: '300', MAX_DEBOUNCE_MS: '1000' },
+      env: { PORT: '3003', API_BASE_URL: 'http://127.0.0.1:3002', DATA_DIR: collabDataDir, DEBOUNCE_MS: '300', MAX_DEBOUNCE_MS: '1000',
+        COLLAB_NOTIFY_SECRET: 'e2e-internal-secret', DEMO_TOOLS: 'true' },
     },
     {
       command: 'npm run dev -- --host 127.0.0.1 --port 5174',

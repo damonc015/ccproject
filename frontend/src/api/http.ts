@@ -41,9 +41,10 @@ export function createHttpApi(baseUrl: string): Api {
     return response.status === 204 ? undefined as T : response.json();
   }
   const doc = (id: string) => `/documents/${encodeURIComponent(id)}`;
+  const thread = (id: string, threadId: string) => `${doc(id)}/comments/${encodeURIComponent(threadId)}`;
   return {
     listDocuments: () => call('/documents'),
-    createDocument: title => call('/documents', 'POST', { title }),
+    createDocument: (title, language = 'python') => call('/documents', 'POST', { title, language }),
     getDocument: id => call(doc(id)),
     deleteDocument: id => call(doc(id), 'DELETE'),
     listCollaborators: id => call(`${doc(id)}/collaborators`),
@@ -52,10 +53,17 @@ export function createHttpApi(baseUrl: string): Api {
     listVersions: id => call(`${doc(id)}/versions`),
     getVersionContent: async (id, versionId) => (await call<{ content: string }>(`${doc(id)}/versions/${encodeURIComponent(versionId)}/content`)).content,
     getRun: (id, jobId) => call(`${doc(id)}/runs/${encodeURIComponent(jobId)}`),
+    listComments: (id, versionId) => call(`${doc(id)}/comments${versionId ? `?versionId=${encodeURIComponent(versionId)}` : ''}`),
+    createComment: (id, input) => call(`${doc(id)}/comments`, 'POST', input),
+    editComment: (id, threadId, body) => call(`${thread(id, threadId)}`, 'PUT', { body }),
+    replyToComment: (id, threadId, body) => call(`${thread(id, threadId)}/replies`, 'POST', { body }),
+    editReply: (id, threadId, replyId, body) => call(`${thread(id, threadId)}/replies/${encodeURIComponent(replyId)}`, 'PUT', { body }),
+    resolveComment: (id, threadId) => call(`${thread(id, threadId)}/resolve`, 'POST'),
+    reopenComment: (id, threadId) => call(`${thread(id, threadId)}/reopen`, 'POST'),
     // Temporary opt-in stand-ins. Replace these four methods with Person 2's client.
     loadContent: async id => (await call<{ content: string }>(`/dev${doc(id)}/content`)).content,
     saveContent: (id, content) => call(`/dev${doc(id)}/content`, 'PUT', { content }),
     createVersion: (id, label, content) => call(`/dev${doc(id)}/versions`, 'POST', { label, content }),
-    startRun: (id, code) => call(`/dev${doc(id)}/runs`, 'POST', { code }),
+    startRun: (id, code, simulate) => call(`/dev${doc(id)}/runs`, 'POST', { code, simulate }),
   };
 }

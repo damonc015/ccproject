@@ -5,6 +5,7 @@ import {
   type Api,
   type Collaborator,
   type DocumentSummary,
+  type Language,
   type Role,
   type RunStatus,
   type VersionMeta,
@@ -15,6 +16,7 @@ import {
 const DB_KEY = 'ccdemo.db.v1';
 
 interface DocRecord {
+  language?: Language;
   documentId: string;
   title: string;
   ownerId: string;
@@ -145,7 +147,7 @@ function me() {
   return u;
 }
 
-const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
+const RANK: Record<Role, number> = { viewer: 1, commenter: 2, editor: 3, owner: 4 };
 
 // Every call re-checks the caller's role, like the Lambda authorizer path will.
 function access(db: DB, documentId: string, min: Role = 'viewer') {
@@ -160,9 +162,10 @@ function access(db: DB, documentId: string, min: Role = 'viewer') {
 const summary = (doc: DocRecord, role: Role): DocumentSummary => ({
   documentId: doc.documentId,
   title: doc.title,
-  language: 'python',
+  language: doc.language ?? 'python',
   ownerId: doc.ownerId,
   ownerName: doc.ownerName,
+  lastEditedByName: null,
   role,
   createdAt: doc.createdAt,
   updatedAt: doc.updatedAt,
@@ -215,6 +218,8 @@ function fakeExecute(code: string): MockRun['result'] {
   return { status: 'completed', stdout, stderr: '', exitCode: 0, error: '' };
 }
 
+const noComments = () => Promise.reject(new ApiError(501, 'Comments need the local API (VITE_API_MODE=local).'));
+
 // ---- API --------------------------------------------------------------------
 
 export const mockApi: Api = {
@@ -227,14 +232,15 @@ export const mockApi: Api = {
       .map(({ d, role }) => summary(d, role));
   },
 
-  async createDocument(title) {
+  async createDocument(title, language = 'python') {
     await wait();
     const user = me();
     const db = load();
     const now = new Date().toISOString();
     const doc: DocRecord = {
       documentId: newId('doc'),
-      title: title.trim() || 'untitled.py',
+      title: title.trim() || `untitled.${language === 'javascript' ? 'js' : 'py'}`,
+      language,
       ownerId: user.userId,
       ownerName: user.name,
       createdAt: now,
@@ -365,4 +371,13 @@ export const mockApi: Api = {
       finishedAt: new Date(run.createdAt + (run.instant ? 0 : QUEUED_MS + RUNNING_MS)).toISOString(),
     };
   },
+
+  // Comments are stored by the local or AWS API only; the editor hides them in browser-only mock mode.
+  listComments: noComments,
+  createComment: noComments,
+  editComment: noComments,
+  replyToComment: noComments,
+  editReply: noComments,
+  resolveComment: noComments,
+  reopenComment: noComments,
 };
