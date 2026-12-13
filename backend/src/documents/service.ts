@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { HttpError } from '../errors.js';
-import { documentSelect, requireRole, type DocumentSummary } from '../permissions.js';
-import { transaction } from '../storage/database.js';
+import { documentSelect, requireRole, type DocumentSummary, type Role } from '../permissions.js';
+import { transaction, type Language } from '../storage/database.js';
 
 export class DocumentService {
   constructor(private db: DatabaseSync) {}
@@ -16,11 +16,11 @@ export class DocumentService {
     return requireRole(this.db, documentId, userId);
   }
 
-  create(title: string, userId: string) {
+  create(title: string, userId: string, language: Language = 'python') {
     const documentId = `doc_${randomUUID()}`;
     const now = new Date().toISOString();
-    this.db.prepare(`INSERT INTO documents (documentId, title, ownerId, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?)`).run(documentId, title, userId, now, now);
+    this.db.prepare(`INSERT INTO documents (documentId, title, language, ownerId, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(documentId, title, language, userId, now, now);
     return this.get(documentId, userId);
   }
 
@@ -29,6 +29,25 @@ export class DocumentService {
       requireRole(this.db, documentId, userId, 'owner');
       this.db.prepare('DELETE FROM documents WHERE documentId = ?').run(documentId);
     });
+    // TODO(AWS deploy, G-14): deletion must be permanent, so also remove the document's S3 objects
+    // (Yjs state, text copy, version snapshots). Enable when the document bucket exists. The key
+    // layout `documents/<documentId>/` is an assumption: match the collab server's AWS adapter.
+    // Delete after the database rows, so a failure leaves unreachable files, never a document without state.
+    //
+    // import { S3Client, ListObjectsV2Command, DeleteObjectsCommand } from '@aws-sdk/client-s3';
+    // const s3 = new S3Client({});
+    // const Bucket = process.env.DOCUMENT_BUCKET!;
+    // let ContinuationToken: string | undefined;
+    // do {
+    //   const page = await s3.send(new ListObjectsV2Command({ Bucket, Prefix: `documents/${documentId}/`, ContinuationToken }));
+    //   const Objects = (page.Contents ?? []).map(({ Key }) => ({ Key: Key! }));
+    //   if (Objects.length) {
+    //     const result = await s3.send(new DeleteObjectsCommand({ Bucket, Delete: { Objects } }));
+    //     if (result.Errors?.length) throw new Error(`S3 cleanup failed for ${documentId}: ${result.Errors.length} objects`);
+    //   }
+    //   ContinuationToken = page.NextContinuationToken;
+    // } while (ContinuationToken);
+    // (delete() and its route then become async: `await docs.delete(...)` in routes.ts.)
   }
 
   collaborators(documentId: string, userId: string) {
@@ -42,7 +61,7 @@ export class DocumentService {
       ORDER BY name, userId`).all(documentId, documentId);
   }
 
-  share(documentId: string, userId: string, email: string, role: 'editor' | 'viewer') {
+  share(documentId: string, userId: string, email: string, role: Exclude<Role, 'owner'>) {
     return transaction(this.db, () => {
       const doc = requireRole(this.db, documentId, userId, 'owner');
       const target = this.db.prepare('SELECT userId FROM users WHERE email = ? AND confirmed = 1').get(email) as { userId: string } | undefined;
