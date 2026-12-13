@@ -1,9 +1,9 @@
 // Local development adapter: talks to Person 3's local API (backend/, dev identity header)
 // and keeps Yjs state on disk. The AWS adapter (S3, DynamoDB, SQS) replaces this.
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as Y from 'yjs';
-import { DOCUMENT_ID, type Backend, type Caller, type Role, type VersionMeta } from './server.js';
+import { DOCUMENT_ID, type Backend, type Caller, type Role, type SimulatedRun, type VersionMeta } from './server.js';
 
 export interface LocalOptions { apiBaseUrl: string; dataDir: string }
 
@@ -57,6 +57,10 @@ export class LocalBackend implements Backend {
     }
   }
 
+  async deleteState(documentId: string) {
+    await rm(this.dir(documentId), { recursive: true, force: true });
+  }
+
   createVersion(documentId: string, caller: Caller, label: string, text: string) {
     return this.call<VersionMeta>(caller.token, 'POST', `/dev/documents/${enc(documentId)}/versions`, { label, content: text });
   }
@@ -66,8 +70,8 @@ export class LocalBackend implements Backend {
       `/documents/${enc(documentId)}/versions/${enc(versionId)}/content`)).content;
   }
 
-  async enqueueRun(documentId: string, caller: Caller, code: string) {
-    return (await this.call<{ jobId: string }>(caller.token, 'POST', `/dev/documents/${enc(documentId)}/runs`, { code })).jobId;
+  async enqueueRun(documentId: string, caller: Caller, code: string, simulate?: SimulatedRun) {
+    return (await this.call<{ jobId: string }>(caller.token, 'POST', `/dev/documents/${enc(documentId)}/runs`, { code, simulate })).jobId;
   }
 
   private dir(documentId: string) {
