@@ -36,7 +36,7 @@ test('stub enforces read and write roles, revocation and request limits', async 
   await as('grace').put('/dev/documents/doc_demo/content').send({ content: 'x' }).expect(204);
   await as().delete('/documents/doc_demo/collaborators/u_grace@example.com').expect(200);
   await as('grace').put('/dev/documents/doc_demo/content').send({ content: 'x' }).expect(404);
-  await as().post('/dev/documents/doc_demo/runs').send({ code: 'x'.repeat(7001) }).expect(400);
+  await as().post('/dev/documents/doc_demo/runs').send({ code: 'x'.repeat(64001) }).expect(400);
 });
 
 test('local run stub can record a simulated outcome for demos', async t => {

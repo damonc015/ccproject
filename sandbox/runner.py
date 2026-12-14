@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 
 MAX_TIMEOUT = 10
 MAX_OUTPUT = 20000
+# Equal to MAX_CODE_LENGTH in collab-server/src/server.ts (D-34).
+MAX_CODE = 64000
 
 # Interpreted languages only (no compile step): source file name and the command that runs it.
 LANGUAGES = {
@@ -73,9 +75,27 @@ def record(result):
             raise
 
 
+def load_job():
+    """Code and stdin. In AWS they come from the RunStatus item (D-34: ECS overrides are capped at 8 KB);
+    LOCAL_ONLY tests pass them as CODE and STDIN. Returns (None, "") when the item has no code."""
+    if os.environ.get("LOCAL_ONLY", "1") == "1":
+        return os.environ.get("CODE", ""), os.environ.get("STDIN", "")
+    import boto3
+
+    table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    item = table.get_item(Key={"jobId": os.environ["JOB_ID"]}, ConsistentRead=True).get("Item") or {}
+    code = item.get("code")
+    return (code if isinstance(code, str) else None), item.get("stdin") or ""
+
+
 def main():
-    code = os.environ.get("CODE", "")
-    stdin_data = os.environ.get("STDIN", "")
+    code, stdin_data = load_job()
+    if code is None:
+        record({"status": "failed", "stdout": "", "stderr": "", "exitCode": 2, "error": "DISPATCH_FAILED"})
+        return
+    if len(code) > MAX_CODE:
+        record({"status": "failed", "stdout": "", "stderr": "", "exitCode": 2, "error": "CODE_TOO_LARGE"})
+        return
     timeout_sec = clamp_timeout(os.environ.get("TIMEOUT_SEC", str(MAX_TIMEOUT)))
     language = os.environ.get("LANGUAGE", "python")
     if language not in LANGUAGES:

@@ -10,7 +10,7 @@ const ERROR_TEXT: Record<string, string> = {
   NONZERO_EXIT: 'The program exited with an error.',
   TIMEOUT: 'The program was stopped after the 10 second limit.',
   BAD_LANGUAGE: 'Only Python can be run.',
-  CODE_TOO_LARGE: 'The source is longer than the 7,000 character limit.',
+  CODE_TOO_LARGE: 'The source is longer than the 64,000 character limit.',
   DISPATCH_FAILED: 'The sandbox could not be started. Try again.',
 };
 

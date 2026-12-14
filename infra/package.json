@@ -5,7 +5,7 @@
       "synth": "cdk synth",
       "diff": "cdk diff",
       "deploy": "cdk deploy --all",
-      "test": "node --test test/*.test.mjs"
+      "test": "tsx --test test/*.test.mjs test/*.test.ts"
     },
     "dependencies": {
       "aws-cdk-lib": "^2.220.0",

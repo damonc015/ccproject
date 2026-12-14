@@ -1,21 +1,19 @@
-import type { DatabaseSync } from 'node:sqlite';
 import { HttpError } from '../errors.js';
 import { requireRole } from '../permissions.js';
+import type { Store } from '../storage/store.js';
 
 export class VersionService {
-  constructor(private db: DatabaseSync) {}
+  constructor(private store: Store) {}
 
-  list(documentId: string, userId: string) {
-    requireRole(this.db, documentId, userId);
-    return this.db.prepare(`SELECT versionId, documentId, label, createdByName, createdAt
-      FROM versions WHERE documentId = ? ORDER BY createdAt DESC, versionId DESC`).all(documentId);
+  async list(documentId: string, userId: string) {
+    await requireRole(this.store, documentId, userId);
+    return this.store.listVersions(documentId);
   }
 
-  preview(documentId: string, versionId: string, userId: string) {
-    requireRole(this.db, documentId, userId);
-    const version = this.db.prepare('SELECT content FROM versions WHERE versionId = ? AND documentId = ?')
-      .get(versionId, documentId);
-    if (!version) throw new HttpError(404, 'VERSION_NOT_FOUND', 'Version not found.');
-    return version;
+  async preview(documentId: string, versionId: string, userId: string) {
+    await requireRole(this.store, documentId, userId);
+    const content = await this.store.versionContent(documentId, versionId);
+    if (content === null) throw new HttpError(404, 'VERSION_NOT_FOUND', 'Version not found.');
+    return { content };
   }
 }

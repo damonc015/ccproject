@@ -10,7 +10,8 @@ import type { ConnStatus, PresenceUser, SaveStatus } from './mockProvider';
 interface Options {
   url: string;
   documentId: string;
-  token: string;
+  /** A function in Cognito mode: called on every (re)connect, so a reconnect after the 1-hour expiry gets a fresh token. */
+  token: string | (() => Promise<string>);
   user: PresenceUser;
   readOnly: boolean;
 }

@@ -186,7 +186,7 @@ const RUNNING_MS = 2200;
 
 // Does not execute Python. It only pattern-matches enough to exercise every result state.
 function fakeExecute(code: string): MockRun['result'] {
-  if (code.length > 7000) return { status: 'failed', stdout: '', stderr: '', exitCode: null, error: 'CODE_TOO_LARGE' };
+  if (code.length > 64000) return { status: 'failed', stdout: '', stderr: '', exitCode: null, error: 'CODE_TOO_LARGE' };
 
   const printed = [...code.matchAll(/^[ \t]*print\(\s*(["'])(.*?)\1\s*\)/gm)].map((m) => m[2]);
   const sleep = code.match(/time\.sleep\(\s*(\d+)/);

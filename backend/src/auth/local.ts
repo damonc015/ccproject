@@ -1,13 +1,14 @@
 import type { RequestHandler, Response } from 'express';
-import type { DatabaseSync } from 'node:sqlite';
 import { HttpError } from '../errors.js';
+import type { Store, User } from '../storage/store.js';
 
-export interface Caller { userId: string; email: string; name: string }
+export type Caller = User;
 
-export function localAuth(db: DatabaseSync): RequestHandler {
-  return (req, res, next) => {
+/** Local development only: trusts the X-Dev-User-Id header. Never in AWS. */
+export function localAuth(store: Store): RequestHandler {
+  return async (req, res, next) => {
     const id = req.get('X-Dev-User-Id');
-    const user = id && db.prepare('SELECT userId, email, name FROM users WHERE userId = ? AND confirmed = 1').get(id);
+    const user = id ? await store.getUser(id) : null;
     if (!user) throw new HttpError(401, 'UNAUTHENTICATED', 'Choose a registered local test user.');
     res.locals.caller = user;
     next();
