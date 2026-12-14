@@ -15,23 +15,23 @@ import { Construct } from "constructs";
 interface ExecStackProps extends cdk.StackProps {
   vpc: ec2.IVpc;
   taskSecurityGroup: ec2.ISecurityGroup;
+  /** RunStatus lives in DataStack, so destroying this stack keeps run history. */
+  runStatus: dynamodb.ITable;
 }
 
 export class ExecStack extends cdk.Stack {
+  /** The collaboration server sends run messages here. */
+  readonly runQueue: sqs.Queue;
+
   constructor(scope: Construct, id: string, props: ExecStackProps) {
     super(scope, id, props);
 
-    const table = new dynamodb.Table(this, "RunStatus", {
-      tableName: "RunStatus",
-      partitionKey: { name: "jobId", type: dynamodb.AttributeType.STRING },
-      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
-    });
+    const table = props.runStatus;
 
     const deadLetterQueue = new sqs.Queue(this, "RunQueueDLQ", {
       queueName: "RunQueueDLQ",
     });
-    const queue = new sqs.Queue(this, "RunQueue", {
+    const queue = this.runQueue = new sqs.Queue(this, "RunQueue", {
       queueName: "RunQueue",
       visibilityTimeout: cdk.Duration.seconds(180),
       deadLetterQueue: { queue: deadLetterQueue, maxReceiveCount: 3 },
@@ -82,7 +82,7 @@ export class ExecStack extends cdk.Stack {
     });
     const lf4 = new lambda.Function(this, "LF4", {
       functionName: "LF4Dispatcher",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       handler: "lf4.handler",
       code: lambda.Code.fromAsset(path.join(__dirname, "../lambda")),
       timeout: cdk.Duration.seconds(120),
