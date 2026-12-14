@@ -41,6 +41,8 @@ export class BaseStack extends cdk.Stack {
       ec2.InterfaceVpcEndpointAwsService.ECR,
       ec2.InterfaceVpcEndpointAwsService.ECR_DOCKER,
       ec2.InterfaceVpcEndpointAwsService.CLOUDWATCH_LOGS,
+      // D-45: warm sandbox containers receive run messages directly.
+      ec2.InterfaceVpcEndpointAwsService.SQS,
     ];
     for (const service of endpointServices) {
       this.vpc.addInterfaceEndpoint(`Endpoint${service.shortName}`, {

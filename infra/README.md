@@ -8,11 +8,11 @@ CDK app (TypeScript) that deploys the whole project to one AWS account in `us-ea
 | `DataStack` | DynamoDB tables, documents bucket, access-change queue (kept if the stack is deleted) | Yes |
 | `ApiStack` | API Gateway HTTP API, API Lambdas, purge Lambda and its alarm | Yes |
 | `BaseStack` | VPC in two zones, private endpoints for the sandbox | Destroy between sessions |
-| `ExecStack` | Run queue, dispatcher Lambda, sandbox task | Destroy between sessions |
+| `ExecStack` | Run queue, warm pool of sandbox containers | Destroy between sessions |
 | `CollabStack` | Collaboration server on Fargate, internal load balancer | Destroy between sessions |
 | `EdgeStack` | CloudFront, site bucket, built frontend | Destroy between sessions |
 
-The first three cost almost nothing when idle. The last four cost about $0.10 an hour together.
+The first three cost almost nothing when idle. The last four cost about $0.14 an hour together.
 
 ## Requirements
 

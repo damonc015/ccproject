@@ -1,7 +1,7 @@
 # Data contract
 
 Shared names and shapes used by more than one part. The first half covers code runs: the collaboration
-server creates the job and sends the message, the dispatcher and sandbox run it and update the record,
+server creates the job and sends the message, a sandbox container runs it and updates the record,
 the API returns it, and the frontend displays it.
 
 # Code runs
@@ -14,7 +14,7 @@ the API returns it, and the frontend displays it.
 | Dead-letter queue | `RunQueueDLQ` |
 | DynamoDB table | `RunStatus` |
 | Partition key | `jobId` (string) |
-| Lambda | `LF4Dispatcher` |
+| ECS service | `SandboxPool` (warm containers, one job each) |
 | ECS cluster | `SandboxCluster` |
 | Task definition | `SandboxPython` |
 | ECR repository | `sandbox-python` |
@@ -55,7 +55,7 @@ caps the environment values passed to `RunTask` at 8 KB.
 | `language` | S | Collaboration server | `python` or `javascript` (the document's language) |
 | `code` | S | Collaboration server | Full source, at most 64,000 characters; `runner.py` reads it. Missing: `failed` with `DISPATCH_FAILED`; longer: `CODE_TOO_LARGE` |
 | `stdin` | S | Collaboration server | Optional program input (future work); empty or missing means none |
-| `status` | S | Collaboration server, then dispatcher and sandbox | `queued`, `running`, `completed`, or `failed` |
+| `status` | S | Collaboration server, then the sandbox | `queued`, `running`, `completed`, or `failed` |
 | `stdout` | S | Sandbox | Program output, cut at 20,000 characters |
 | `stderr` | S | Sandbox | Error output, cut at 20,000 characters |
 | `exitCode` | N | Sandbox | Process exit code. A timeout uses `124`. |
@@ -63,10 +63,10 @@ caps the environment values passed to `RunTask` at 8 KB.
 | `createdAt` | S | Collaboration server | ISO-8601 time when the job was queued |
 | `startedAt` | S | Sandbox | ISO-8601 time when status becomes `running` |
 | `finishedAt` | S | Sandbox | ISO-8601 time when status becomes `completed` or `failed` |
-| `taskArn` | S | Sandbox | Fargate task ARN |
+| `taskArn` | S | (none) | No longer written since the warm pool |
 | `ttl` | N | Collaboration server | Optional Unix epoch expiry |
 
-The collaboration server writes the item with `status` set to `queued` before sending the SQS message. The dispatcher changes `queued` to `running` only if the item is still `queued`. A second delivery of the same message does not start another task.
+The collaboration server writes the item with `status` set to `queued` before sending the SQS message. A sandbox container changes `queued` to `running` only if the item is still `queued`. A second delivery of the same message does not start another task.
 
 A timeout stays `status` `failed` with `error` `TIMEOUT` and `exitCode` `124`.
 
@@ -91,7 +91,7 @@ CDK-set names passed to every function and task as environment variables.
 | `Members` | `documentId` | `userId` | GSI `user-index` (PK `userId`, SK `documentId`) for the gallery | API | `role`: `owner`, `editor`, `commenter` or `viewer`. **The owner has a member item too** (unlike SQLite, where the owner is only `documents.ownerId`), so one `GetItem` answers every role check |
 | `Versions` | `documentId` | `versionId` | | Collaboration server | `label`, `createdBy`, `createdByName`, `createdAt`. Text is in S3, not the item. Listed newest first by sorting on `createdAt` in code (versions per document are few) |
 | `CommentThreads` | `documentId` | `threadId` | | API | Fields as in SQLite `comment_threads`; `replies` is a list attribute (`list_append`). TTL on `expiresAt` (resolved threads expire after 30 days) |
-| `RunStatus` | `jobId` | | GSI `document-index` (PK `documentId`) for the purge | Collaboration server, then LF4 and the sandbox | See "RunStatus item" above |
+| `RunStatus` | `jobId` | | GSI `document-index` (PK `documentId`) for the purge | Collaboration server, then the sandbox | See "RunStatus item" above |
 
 Deleting a document: LF1 deletes the `Documents` item and every `Members` item of the document
 in one transaction; LF5 then deletes the document's `Versions`, `CommentThreads` and `RunStatus`
