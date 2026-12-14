@@ -4,7 +4,13 @@ import { Server, type Connection, type Document } from '@hocuspocus/server';
 import * as Y from 'yjs';
 
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
-export interface Caller { userId: string; token: string }
+/** `name`: display name from the verified token, when the adapter has one. */
+export interface Caller { userId: string; token: string; name?: string }
+
+/** A failure with a code the browser understands (e.g. RUN_IN_PROGRESS); other errors reply FAILED. */
+export class BackendError extends Error {
+  constructor(public code: string, message: string) { super(message); }
+}
 export interface VersionMeta { versionId: string; documentId: string; label: string; createdByName: string; createdAt: string }
 
 /** Storage and permission adapter. LocalBackend (local.ts) now; S3/DynamoDB/SQS in AWS. */
@@ -15,6 +21,11 @@ export type SimulatedRun = (typeof SIMULATED_RUNS)[number];
 export interface Backend {
   /** Resolves the caller and their role, or null when the token is invalid or has no access. */
   authorize(token: string, documentId: string): Promise<{ caller: Caller; role: Role } | null>;
+  /**
+   * Current role of an already authorized caller, for re-checks. Adapters whose tokens expire implement it
+   * (D-29: never reuse the connect-time token); without it, re-checks call `authorize` with that token.
+   */
+  roleOf?(caller: Caller, documentId: string): Promise<Role | null>;
   loadState(documentId: string, caller: Caller): Promise<Uint8Array | null>;
   /** `caller` is the last editor, when known. */
   saveState(documentId: string, state: Uint8Array, text: string, caller?: Caller): Promise<void>;
@@ -37,6 +48,9 @@ function withDeletionGuard(backend: Backend) {
   const inFlight = new Map<string, Promise<unknown>>();
   const store: Backend = {
     authorize: (...args) => backend.authorize(...args),
+    roleOf: async (caller, documentId) => backend.roleOf
+      ? backend.roleOf(caller, documentId)
+      : (await backend.authorize(caller.token, documentId))?.role ?? null,
     loadState: (...args) => backend.loadState(...args),
     createVersion: (...args) => backend.createVersion(...args),
     versionText: (...args) => backend.versionText(...args),
@@ -60,8 +74,11 @@ function withDeletionGuard(backend: Backend) {
 interface Context { caller: Caller; role: Role }
 
 export const DOCUMENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
-/** Matches Person 4's sandbox limit (schemas/SCHEMAS.md). */
-export const MAX_CODE_LENGTH = 7000;
+/**
+ * Equal to MAX_CODE in sandbox/runner.py. The code travels in the RunStatus item (400 KB), not the 8 KB
+ * ECS override (D-34); 64,000 characters leave room for the 20,000-character stdout and stderr.
+ */
+export const MAX_CODE_LENGTH = 64_000;
 const MAX_LABEL_LENGTH = 200;
 const TEXT_FIELD = 'code';
 const canEdit = (role: Role) => role === 'owner' || role === 'editor';
@@ -128,16 +145,7 @@ export async function createCollabServer({ backend: rawBackend, port, address = 
           }
           const { documentId, deleted } = body;
           if (typeof documentId !== 'string' || !DOCUMENT_ID.test(documentId)) return 400;
-          const document = server.hocuspocus.documents.get(documentId);
-          if (deleted === true) {
-            // Close everyone as "deleted" (not "revoked"), then drop the stored state for good.
-            for (const connection of document?.getConnections() ?? []) {
-              connection.close({ code: 4404, reason: DOCUMENT_DELETED });
-            }
-            await deleteDocument(documentId);
-          } else if (document) {
-            await recheckDocument(document);
-          }
+          await accessChanged(documentId, deleted === true);
           return 204;
         })();
         response.writeHead(status);
@@ -172,23 +180,38 @@ export async function createCollabServer({ backend: rawBackend, port, address = 
     },
   });
 
+  /** Push invalidation (HTTP locally, the SQS access-change queue in AWS): re-check or delete one document. */
+  async function accessChanged(documentId: string, deleted: boolean) {
+    if (!DOCUMENT_ID.test(documentId)) throw new Error('Invalid document id');
+    const document = server.hocuspocus.documents.get(documentId);
+    if (deleted) {
+      // Close everyone as "deleted" (not "revoked"), then drop the stored state for good.
+      for (const connection of document?.getConnections() ?? []) {
+        connection.close({ code: 4404, reason: DOCUMENT_DELETED });
+      }
+      await deleteDocument(documentId);
+    } else if (document) {
+      await recheckDocument(document);
+    }
+  }
+
   await server.listen();
-  return server;
+  return Object.assign(server, { accessChanged });
 }
 
 async function recheckConnection(backend: Backend, document: Document, connection: Connection<Context>) {
   const { caller } = connection.context;
   try {
-    const access = await backend.authorize(caller.token, document.name);
-    if (!access) {
+    const role = await backend.roleOf!(caller, document.name);
+    if (!role) {
       connection.close({ code: 4403, reason: ACCESS_REVOKED });
       return;
     }
-    const changed = connection.context.role !== access.role;
-    connection.context.role = access.role;
-    connection.readOnly = !canEdit(access.role);
+    const changed = connection.context.role !== role;
+    connection.context.role = role;
+    connection.readOnly = !canEdit(role);
     // The browser reloads its session: a fresh copy drops any edits the server already refused.
-    if (changed) connection.sendStateless(JSON.stringify({ type: 'roleChanged', role: access.role }));
+    if (changed) connection.sendStateless(JSON.stringify({ type: 'roleChanged', role }));
   } catch (error) {
     // ponytail: on a backend outage keep the last known role instead of dropping every session.
     console.error(`role recheck failed for ${document.name}:`, error);
@@ -285,6 +308,7 @@ async function handleMessage(backend: Backend, connection: Connection<Context>, 
       }
     }
   } catch (error) {
+    if (error instanceof BackendError) return fail(error.code, error.message);
     console.error(`${message.type} failed for ${documentName}:`, error);
     return fail('FAILED', error instanceof Error ? error.message : 'Request failed.');
   }

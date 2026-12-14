@@ -1,7 +1,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Y from 'yjs';
-import { createCollabServer, applyTextDiff, MAX_CODE_LENGTH } from '../src/server.js';
+import { createCollabServer, applyTextDiff, MAX_CODE_LENGTH, BackendError } from '../src/server.js';
 import { FakeBackend, connect, until, type Client } from './helpers.js';
 
 let backend: FakeBackend;
@@ -433,4 +433,47 @@ test('without DEMO_TOOLS, demo requests are refused and simulated runs are ignor
   await until(() => server.hocuspocus.documents.get('doc1')?.getText('code').toString() === 'print(1)');
   await a.request({ type: 'run', simulate: 'TIMEOUT' });
   assert.equal(backend.runs.at(-1)?.simulate, undefined);
+});
+
+describe('AWS adapter hooks (D-29, D-30, D-35)', () => {
+  test('re-checks use roleOf with the stored caller, so an expired connect token keeps working', async () => {
+    const owner = await open('doc1', 't-owner');
+    const editor = await open('doc1', 't-editor');
+    const roleOf = async (caller: { userId: string }, documentId: string) => backend.roles.get(`${documentId}:${caller.userId}`) ?? null;
+    Object.assign(backend, { roleOf });
+    backend.tokens.delete('t-editor'); // the connect-time token has expired
+    await new Promise((r) => setTimeout(r, 300)); // several re-checks at 100 ms
+    editor.text.insert(0, 'still here');
+    await until(() => owner.text.toString() === 'still here');
+    backend.grant('doc1', 'editor', 'viewer');
+    await until(() => editor.stateless.some((p) => JSON.parse(p).type === 'roleChanged' && JSON.parse(p).role === 'viewer'));
+  });
+
+  test('a backend error code reaches the client unchanged (run limit)', async () => {
+    backend.enqueueRun = async () => { throw new BackendError('RUN_IN_PROGRESS', 'A run is already in progress.'); };
+    const a = await open('doc1', 't-editor');
+    const reply = await a.request({ type: 'run' });
+    assert.equal(reply.error?.code, 'RUN_IN_PROGRESS');
+  });
+
+  test('accessChanged applies a role change, and a deletion closes sessions and removes state', async () => {
+    const owner = await open('doc1', 't-owner');
+    const editor = await open('doc1', 't-editor');
+    backend.grant('doc1', 'editor', 'viewer');
+    await server.accessChanged('doc1', false);
+    await until(() => editor.stateless.some((p) => JSON.parse(p).type === 'roleChanged' && JSON.parse(p).role === 'viewer'));
+    const reasons: string[] = [];
+    owner.provider.on('close', ({ event }: { event: { reason: string } }) => reasons.push(event.reason));
+    await server.accessChanged('doc1', true);
+    assert.ok(backend.log.includes('delete:doc1'));
+    await until(() => reasons.includes('Document deleted'));
+  });
+
+  test('accessChanged rejects an invalid document id', async () => {
+    await assert.rejects(server.accessChanged('../etc', false), /Invalid document id/);
+  });
+});
+
+test('D-34: the code limit is 64,000 characters, well above the old 7,000 ECS override limit', () => {
+  assert.equal(MAX_CODE_LENGTH, 64_000);
 });
