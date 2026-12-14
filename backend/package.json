@@ -3,16 +3,24 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24.0.0" },
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "db:seed": "tsx src/seed.ts",
     "test": "tsx --test tests/*.test.ts",
+    "test:dynamo": "DYNAMODB_ENDPOINT=http://127.0.0.1:8765 tsx --test tests/*.test.ts",
     "typecheck": "tsc -p tsconfig.test.json"
   },
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1189.0",
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/client-sqs": "^3.1189.0",
+    "@aws-sdk/lib-dynamodb": "^3.1189.0",
+    "aws-jwt-verify": "^5.2.1",
     "express": "^5.1.0",
     "zod": "^4.0.0"
   },

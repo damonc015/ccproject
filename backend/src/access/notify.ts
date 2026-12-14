@@ -5,6 +5,8 @@
  */
 /** `deleted`: the document itself is gone, so the collaboration server also drops its stored state. */
 export interface AccessChange { deleted: boolean }
+/** Called after an access change commits; the route awaits it (a promise) before responding. */
+export type AccessChanged = (documentId: string, change: AccessChange) => unknown;
 
 export function createAccessNotifier(url: string, secret: string, { retryDelaysMs = [250, 1000] } = {}) {
   return async (documentId: string, { deleted }: AccessChange) => {

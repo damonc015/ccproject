@@ -1,4 +1,4 @@
-import express from 'express';
+import express, { type RequestHandler } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import { localAuth } from './auth/local.js';
 import { errorHandler, HttpError } from './errors.js';
@@ -7,17 +7,24 @@ import { versionRoutes } from './versions/routes.js';
 import { runRoutes } from './runs/routes.js';
 import { commentRoutes } from './comments/routes.js';
 import { devRoutes } from './dev/routes.js';
-import type { AccessChange } from './access/notify.js';
+import { SqliteStore } from './storage/sqlite-store.js';
+import type { Store } from './storage/store.js';
+import type { AccessChanged } from './access/notify.js';
 
-export interface AppOptions {
-  db: DatabaseSync;
+/** Local: `db` (SQLite store, X-Dev-User-Id identity, optional /dev routes). AWS: `store` and `authenticate`. */
+export type AppOptions = ({ db: DatabaseSync } | { store: Store; authenticate: RequestHandler }) & {
   frontendOrigins?: string[];
   enableCollabStub?: boolean;
   /** Called after an access change commits (share, role change, removal, document deletion). */
-  onAccessChanged?: (documentId: string, change: AccessChange) => void;
-}
+  onAccessChanged?: AccessChanged;
+};
 
-export function createApp({ db, frontendOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173'], enableCollabStub = false, onAccessChanged = () => {} }: AppOptions) {
+export function createApp(options: AppOptions) {
+  const { frontendOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173'], enableCollabStub = false, onAccessChanged = () => {} } = options;
+  const local = 'db' in options;
+  const store = local ? new SqliteStore(options.db) : options.store;
+  const authenticate = local ? localAuth(store) : options.authenticate;
+
   const app = express();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -28,19 +35,19 @@ export function createApp({ db, frontendOrigins = ['http://localhost:5173', 'htt
       if (!frontendOrigins.includes(origin)) throw new HttpError(403, 'ORIGIN_DENIED', 'Origin is not allowed.');
       res.set('Access-Control-Allow-Origin', origin);
       res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-      res.set('Access-Control-Allow-Headers', 'Content-Type, X-Dev-User-Id');
+      res.set('Access-Control-Allow-Headers', local ? 'Content-Type, X-Dev-User-Id' : 'Content-Type, Authorization');
     }
     if (req.method === 'OPTIONS') { res.sendStatus(204); return; }
     next();
   });
-  app.get('/health', (_req, res) => res.json({ status: 'ok', mode: 'local' }));
-  app.use(localAuth(db));
+  app.get('/health', (_req, res) => res.json({ status: 'ok', mode: local ? 'local' : 'aws' }));
+  app.use(authenticate);
   app.use(express.json({ limit: '256kb' }));
-  app.use('/documents', documentRoutes(db, onAccessChanged));
-  app.use('/documents', versionRoutes(db));
-  app.use('/documents', runRoutes(db));
-  app.use('/documents', commentRoutes(db));
-  if (enableCollabStub) app.use('/dev', devRoutes(db));
+  app.use('/documents', documentRoutes(store, onAccessChanged));
+  app.use('/documents', versionRoutes(store));
+  app.use('/documents', runRoutes(store));
+  app.use('/documents', commentRoutes(store));
+  if (local && enableCollabStub) app.use('/dev', devRoutes(options.db));
   app.use((_req, _res) => { throw new HttpError(404, 'NOT_FOUND', 'Route not found.'); });
   app.use(errorHandler);
   return app;

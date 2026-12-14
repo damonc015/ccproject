@@ -5,13 +5,13 @@ import { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { caller } from '../auth/local.js';
-import { requireRole } from '../permissions.js';
+import { requireRoleSqlite as requireRole } from '../permissions.js';
 import { transaction } from '../storage/database.js';
 
 const contentBody = z.object({ content: z.string().max(100000) }).strict();
 const versionBody = z.object({ content: z.string().max(100000), label: z.string().trim().max(200) }).strict();
 const SIMULATED = ['NONZERO_EXIT', 'TIMEOUT', 'CODE_TOO_LARGE', 'DISPATCH_FAILED'] as const;
-const runBody = z.object({ code: z.string().max(7000), simulate: z.enum(SIMULATED).optional() }).strict();
+const runBody = z.object({ code: z.string().max(64000), simulate: z.enum(SIMULATED).optional() }).strict();
 
 /** Demo-only failed results, shaped like the real sandbox's (see docs/person4-handoff.md). */
 const SIMULATED_RESULT: Record<(typeof SIMULATED)[number], { exitCode: number | null; stderr: string }> = {
