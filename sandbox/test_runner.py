@@ -10,8 +10,8 @@ import unittest
 RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py")
 
 
-def run(code, language=None, timeout="10"):
-    env = {"PATH": os.environ.get("PATH", ""), "LOCAL_ONLY": "1", "CODE": code, "TIMEOUT_SEC": timeout}
+def run(code, language=None, timeout="10", extra_env=None):
+    env = {"PATH": os.environ.get("PATH", ""), "LOCAL_ONLY": "1", "CODE": code, "TIMEOUT_SEC": timeout, **(extra_env or {})}
     if language is not None:
         env["LANGUAGE"] = language
     done = subprocess.run([sys.executable, RUNNER], env=env, capture_output=True, text=True, timeout=30)
@@ -109,6 +109,30 @@ class RunnerAwsTest(unittest.TestCase):
         self.assertLessEqual(len(code), 64000)
         result, _ = run_aws({"jobId": "j1", "code": code})
         self.assertEqual(result["stdout"], "ok\n")
+
+
+@unittest.skipUnless(os.path.exists("/proc/self/environ") and os.getuid() == 0,
+                     "needs root in a Linux container; see sandbox/README.md")
+class RunnerPrivilegeTest(unittest.TestCase):
+    """G-15: the program must not reach the runner's AWS credential address."""
+
+    def test_program_runs_unprivileged_and_cannot_read_the_runner_environment(self):
+        code = (
+            "import os\n"
+            "leaked = []\n"
+            "for pid in (os.getppid(), 1):\n"
+            "    try:\n"
+            "        leaked.append('SECRET-PATH' in open(f'/proc/{pid}/environ').read())\n"
+            "    except OSError:\n"
+            "        leaked.append(False)\n"
+            "print(os.getuid() != 0, any(leaked), 'SECRET-PATH' in str(dict(os.environ)))\n"
+        )
+        result = run(code, extra_env={"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": "/v2/credentials/SECRET-PATH"})
+        self.assertEqual(result["stdout"], "True False False\n", result)
+
+    def test_program_still_runs_normally_as_the_sandbox_user(self):
+        result = run("open('out.txt', 'w').write('x'); print(open('out.txt').read())")
+        self.assertEqual(result["stdout"], "x\n", result)
 
 
 if __name__ == "__main__":

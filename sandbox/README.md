@@ -13,6 +13,9 @@ LOCAL_ONLY=1 LANGUAGE=python CODE='print("hi")' python3 sandbox/runner.py
 python3 -m unittest sandbox/test_runner.py
 ```
 
+Two tests check that programs run as the unprivileged `sandbox` user; they need root in a Linux container
+(build the image, then run `python -m unittest` in it with `-u 0`).
+
 ## On AWS
 
 The collaboration server writes a `RunStatus` record (with the code) and sends the job ID to the

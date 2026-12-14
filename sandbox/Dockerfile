@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir boto3 \
  && node --version
 COPY runner.py /opt/runner.py
 
-USER sandbox
+# The runner stays root so it can read the job, then runs each program as the unprivileged
+# `sandbox` user, which cannot read the runner's environment (and its AWS credential address).
 WORKDIR /tmp
 ENTRYPOINT ["python", "/opt/runner.py"]

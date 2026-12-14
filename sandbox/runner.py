@@ -9,6 +9,8 @@ MAX_TIMEOUT = 10
 MAX_OUTPUT = 20000
 # Equal to MAX_CODE_LENGTH in collab-server/src/server.ts (D-34).
 MAX_CODE = 64000
+# The user's program runs as this unprivileged account (G-15).
+PROGRAM_USER = "sandbox"
 
 # Interpreted languages only (no compile step): source file name and the command that runs it.
 LANGUAGES = {
@@ -88,6 +90,19 @@ def load_job():
     return (code if isinstance(code, str) else None), item.get("stdin") or ""
 
 
+def program_identity(workdir):
+    """G-15: the runner starts as root, so it can read the job, then runs the program as PROGRAM_USER.
+    Linux does not let one user read another user's /proc/<pid>/environ, which holds the address of the
+    container's AWS credentials. Not root (local tests outside a container): run as the current user."""
+    if os.getuid() != 0:
+        return {}
+    import pwd
+
+    account = pwd.getpwnam(PROGRAM_USER)
+    os.chown(workdir, account.pw_uid, account.pw_gid)
+    return {"user": account.pw_uid, "group": account.pw_gid, "extra_groups": []}
+
+
 def main():
     code, stdin_data = load_job()
     if code is None:
@@ -103,19 +118,15 @@ def main():
         record({"status": "failed", "stdout": "", "stderr": "", "exitCode": 2, "error": "BAD_LANGUAGE"})
         return
     file_name, command = LANGUAGES[language]
-    source_path = os.path.join(tempfile.mkdtemp(), file_name)
+    workdir = tempfile.mkdtemp()
+    source_path = os.path.join(workdir, file_name)
 
     with open(source_path, "w", encoding="utf-8") as source_file:
         source_file.write(code)
 
-    child_env = os.environ.copy()
-    for key in (
-        "AWS_ACCESS_KEY_ID",
-        "AWS_SECRET_ACCESS_KEY",
-        "AWS_SESSION_TOKEN",
-        "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
-    ):
-        child_env.pop(key, None)
+    # Only what an interpreter needs: never AWS settings, credential addresses or the job's own variables.
+    child_env = {"PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"), "HOME": workdir, "LANG": "C.UTF-8"}
+    identity = program_identity(workdir)
 
     try:
         completed = subprocess.run(
@@ -125,6 +136,8 @@ def main():
             text=True,
             timeout=timeout_sec,
             env=child_env,
+            cwd=workdir,
+            **identity,
         )
         status = "completed" if completed.returncode == 0 else "failed"
         result = {
