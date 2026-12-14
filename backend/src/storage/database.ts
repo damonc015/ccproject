@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** Languages a document can be created in (fixed per document). Keep in sync with the v3 CHECKs below. */
 export const LANGUAGES = ['python', 'javascript'] as const;
@@ -159,6 +159,22 @@ export function openDatabase(filename = ':memory:'): DatabaseSync {
     db.exec(`
       ALTER TABLE documents ADD COLUMN lastEditedBy TEXT REFERENCES users(userId);
       PRAGMA user_version = 4;
+    `);
+  });
+  if (version < 5) transaction(db, () => {
+    // v5 (D-46): requests to join a document from its shared link, one per person per document.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS access_requests (
+        documentId TEXT NOT NULL REFERENCES documents(documentId) ON DELETE CASCADE,
+        userId TEXT NOT NULL REFERENCES users(userId),
+        status TEXT NOT NULL CHECK (status IN ('pending', 'denied')),
+        message TEXT NOT NULL DEFAULT '',
+        createdAt TEXT NOT NULL,
+        decidedAt TEXT,
+        expiresAt INTEGER NOT NULL,
+        PRIMARY KEY (documentId, userId)
+      ) STRICT;
+      PRAGMA user_version = 5;
     `);
   });
   return db;

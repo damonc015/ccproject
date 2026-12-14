@@ -31,7 +31,7 @@ test('D-32: LF1 to LF3 are one Express bundle behind Lambda Web Adapter, on Node
     assert.equal(props.Environment.Variables.AWS_LWA_READINESS_CHECK_PATH, '/health', name);
     assert.equal(props.Environment.Variables.FRONTEND_ORIGINS, 'http://localhost:5180', name);
     for (const key of ['USERS_TABLE', 'DOCUMENTS_TABLE', 'MEMBERS_TABLE', 'VERSIONS_TABLE', 'COMMENT_THREADS_TABLE',
-      'RUN_STATUS_TABLE', 'DOCUMENTS_BUCKET', 'ACCESS_CHANGE_QUEUE_URL', 'COGNITO_USER_POOL_ID', 'COGNITO_CLIENT_ID']) {
+      'RUN_STATUS_TABLE', 'ACCESS_REQUESTS_TABLE', 'DOCUMENTS_BUCKET', 'ACCESS_CHANGE_QUEUE_URL', 'COGNITO_USER_POOL_ID', 'COGNITO_CLIENT_ID']) {
       assert.ok(props.Environment.Variables[key], `${name} ${key}`);
     }
     assert.equal(props.Environment.Variables.ENABLE_COLLAB_STUB, undefined, name);

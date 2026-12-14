@@ -33,6 +33,8 @@ test('purgeDocument removes the document\'s versions, runs and threads, nothing 
       await store.createThread({ threadId: `thread_${randomUUID()}`, documentId, anchor: 'a', quotedText: '', authorId: 'u-ada', authorName: 'Ada',
         body: 'b', createdAt: at, editedAt: null, replies: [], resolvedAt: null, resolvedBy: null, resolvedByName: null, expiresAt: null });
     }
+    await store.putAccessRequest({ documentId: gone, userId: 'u-x', status: 'pending', message: '', createdAt: at, decidedAt: null, expiresAt: 9e9 });
+    await store.putAccessRequest({ documentId: kept, userId: 'u-x', status: 'pending', message: '', createdAt: at, decidedAt: null, expiresAt: 9e9 });
     await store.deleteDocument(gone);
     await store.purgeDocument(gone);
     await store.purgeDocument(gone); // stream retries must be safe
@@ -42,6 +44,8 @@ test('purgeDocument removes the document\'s versions, runs and threads, nothing 
     assert.equal((await store.listThreads(kept, 0)).length, 1);
     assert.equal(await h.countRuns(gone), 0);
     assert.equal(await h.countRuns(kept), 1);
+    assert.equal(await store.getAccessRequest(gone, 'u-x'), null);
+    assert.ok(await store.getAccessRequest(kept, 'u-x'));
   } finally {
     await h.close();
   }

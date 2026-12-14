@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { transaction } from './database.js';
-import type { Collaborator, DocumentSummary, DocumentView, RunView, Store, Thread, User, VersionMeta } from './store.js';
+import type { AccessRequest, Collaborator, DocumentSummary, DocumentView, PendingRequest, RunView, Store, Thread, User, VersionMeta } from './store.js';
 
 export const documentSelect = `SELECT d.documentId, d.title, d.language, d.ownerId,
   u.name AS ownerName, e.name AS lastEditedByName, d.createdAt, d.updatedAt,
@@ -92,6 +92,27 @@ export class SqliteStore implements Store {
     return plain<RunView>(this.db.prepare(`SELECT jobId, status, COALESCE(stdout, '') AS stdout,
       COALESCE(stderr, '') AS stderr, exitCode, COALESCE(error, '') AS error, startedAt, finishedAt
       FROM runs WHERE jobId = ? AND documentId = ?`).get(jobId, documentId));
+  }
+
+  async getAccessRequest(documentId: string, userId: string) {
+    return plain<AccessRequest>(this.db.prepare('SELECT * FROM access_requests WHERE documentId = ? AND userId = ?').get(documentId, userId));
+  }
+
+  async putAccessRequest(r: AccessRequest) {
+    this.db.prepare(`INSERT INTO access_requests (documentId, userId, status, message, createdAt, decidedAt, expiresAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(documentId, userId) DO UPDATE SET status = excluded.status,
+      message = excluded.message, createdAt = excluded.createdAt, decidedAt = excluded.decidedAt, expiresAt = excluded.expiresAt`)
+      .run(r.documentId, r.userId, r.status, r.message, r.createdAt, r.decidedAt, r.expiresAt);
+  }
+
+  async deleteAccessRequest(documentId: string, userId: string) {
+    this.db.prepare('DELETE FROM access_requests WHERE documentId = ? AND userId = ?').run(documentId, userId);
+  }
+
+  async listAccessRequests(documentId: string, nowSeconds: number) {
+    return plainAll<PendingRequest>(this.db.prepare(`SELECT r.userId, u.email, u.name, r.message, r.createdAt
+      FROM access_requests r JOIN users u ON u.userId = r.userId
+      WHERE r.documentId = ? AND r.status = 'pending' AND r.expiresAt > ? ORDER BY r.createdAt, r.userId`).all(documentId, nowSeconds));
   }
 
   async listThreads(documentId: string, nowSeconds: number) {

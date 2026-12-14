@@ -4,12 +4,14 @@ import {
   type QueryCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
-import type { Collaborator, DocumentView, Role, RunView, Store, Thread, User, VersionMeta } from './store.js';
+import type { AccessRequest, Collaborator, DocumentView, PendingRequest, Role, RunView, Store, Thread, User, VersionMeta } from './store.js';
 
 type Sender = { send(command: any): Promise<any> };
 type Item = Record<string, any>;
 
-export interface DynamoTables { users: string; documents: string; members: string; versions: string; commentThreads: string; runs: string }
+export interface DynamoTables {
+  users: string; documents: string; members: string; versions: string; commentThreads: string; runs: string; accessRequests: string;
+}
 export interface DynamoOptions {
   /** DynamoDBDocumentClient. */
   db: Sender;
@@ -119,20 +121,23 @@ export class DynamoStore implements Store {
   }
 
   /**
-   * LF5 (D-33): after the document item is gone, removes its versions, comment threads and runs. Safe to
+   * LF5 (D-33): after the document item is gone, removes its versions, comment threads, runs and access
+   * requests (D-46). Safe to
    * repeat, because stream records can be delivered more than once.
    */
   async purgeDocument(documentId: string) {
     const byDocument = { KeyConditionExpression: 'documentId = :documentId', ExpressionAttributeValues: { ':documentId': documentId } };
-    const [versions, threads, runs] = await Promise.all([
+    const [versions, threads, runs, requests] = await Promise.all([
       this.query({ TableName: this.o.tables.versions, ProjectionExpression: 'versionId', ...byDocument }),
       this.query({ TableName: this.o.tables.commentThreads, ProjectionExpression: 'threadId', ...byDocument }),
       this.query({ TableName: this.o.tables.runs, IndexName: 'document-index', ProjectionExpression: 'jobId', ...byDocument }),
+      this.query({ TableName: this.o.tables.accessRequests, ProjectionExpression: 'userId', ...byDocument }),
     ]);
     await Promise.all([
       this.batchDelete(this.o.tables.versions, versions.map(({ versionId }) => ({ documentId, versionId }))),
       this.batchDelete(this.o.tables.commentThreads, threads.map(({ threadId }) => ({ documentId, threadId }))),
       this.batchDelete(this.o.tables.runs, runs.map(({ jobId }) => ({ jobId }))),
+      this.batchDelete(this.o.tables.accessRequests, requests.map(({ userId }) => ({ documentId, userId }))),
     ]);
   }
 
@@ -191,6 +196,31 @@ export class DynamoStore implements Store {
       jobId, status: Item.status, stdout: Item.stdout ?? '', stderr: Item.stderr ?? '', exitCode: Item.exitCode ?? null,
       error: Item.error ?? '', startedAt: Item.startedAt ?? null, finishedAt: Item.finishedAt ?? null,
     };
+  }
+
+  async getAccessRequest(documentId: string, userId: string) {
+    const { Item } = await this.o.db.send(new GetCommand({ TableName: this.o.tables.accessRequests, Key: { documentId, userId }, ConsistentRead: true }));
+    return (Item as AccessRequest | undefined) ?? null;
+  }
+
+  async putAccessRequest(request: AccessRequest) {
+    await this.o.db.send(new PutCommand({ TableName: this.o.tables.accessRequests, Item: request }));
+  }
+
+  async deleteAccessRequest(documentId: string, userId: string) {
+    await this.o.db.send(new DeleteCommand({ TableName: this.o.tables.accessRequests, Key: { documentId, userId } }));
+  }
+
+  async listAccessRequests(documentId: string, nowSeconds: number) {
+    const items = (await this.query({
+      TableName: this.o.tables.accessRequests, ConsistentRead: true,
+      KeyConditionExpression: 'documentId = :documentId', ExpressionAttributeValues: { ':documentId': documentId },
+    })).filter((r) => r.status === 'pending' && r.expiresAt > nowSeconds); // TTL deletes lazily
+    const users = new Map((await this.batchGet(this.o.tables.users, items.map(({ userId }) => ({ userId })))).map((u) => [u.userId, u]));
+    return items
+      .filter((r) => users.has(r.userId))
+      .map((r): PendingRequest => ({ userId: r.userId, email: users.get(r.userId)!.email, name: users.get(r.userId)!.name, message: r.message, createdAt: r.createdAt }))
+      .sort((a, b) => byString(a.createdAt, b.createdAt) || byString(a.userId, b.userId));
   }
 
   async listThreads(documentId: string, nowSeconds: number) {

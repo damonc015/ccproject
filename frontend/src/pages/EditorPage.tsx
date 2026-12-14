@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } 
 import type * as Y from 'yjs';
 import { locateQuote, resolveAnchor } from '../collab/anchors';
 import { Link, useParams } from 'react-router-dom';
-import { api, canEditCode, type CommentThread, type DocumentSummary, type RunStatus, type SimulatedRun, type VersionMeta } from '../api';
+import { api, ApiError, canEditCode, type CommentThread, type DocumentSummary, type RunStatus, type SimulatedRun, type VersionMeta } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { getCognitoIdToken } from '../auth/cognito';
 import { MockCollabProvider, type PresenceUser } from '../collab/mockProvider';
@@ -14,6 +14,7 @@ import { Editor, type AnchoredThread } from '../components/Editor';
 import { OutputDock } from '../components/RunPanel';
 import { Modal } from '../components/Modal';
 import { ShareDialog } from '../components/ShareDialog';
+import { RequestAccess } from '../components/RequestAccess';
 import { LocalNotice } from '../components/LocalNotice';
 import { AccountMenu, FONT_PRESETS, nearestPreset } from '../components/HeaderMenus';
 import { Badge, roleTone, type Tone } from '../components/ui/badge';
@@ -103,6 +104,11 @@ export function EditorPage() {
   // Bumped when the server reports a role change: reloads the session with a fresh copy, which also
   // drops any local edits the server had already refused.
   const [session, setSession] = useState(0);
+  const reopen = useCallback(() => setSession((n) => n + 1), []);
+  // D-46: the document could not be opened (missing or no access): offer to request access.
+  const [noAccess, setNoAccess] = useState(false);
+  // Owner only: pending access requests, counted on the Share button.
+  const [requestCount, setRequestCount] = useState(0);
   const [roleNotice, setRoleNotice] = useState('');
   // Demo menu: the next run's simulated result (local run stub only).
   const [nextRun, setNextRun] = useState<SimulatedRun | null>(null);
@@ -123,6 +129,7 @@ export function EditorPage() {
     setDoc(null);
     setProvider(null);
     setLoadError('');
+    setNoAccess(false);
     setRun(null);
 
     const collabTokenPromise = USE_COLLAB_SERVER
@@ -152,7 +159,11 @@ export function EditorPage() {
         setDoc(meta);
         setProvider(created);
       })
-      .catch((e) => !cancelled && setLoadError(errMsg(e)));
+      .catch((e) => {
+        if (cancelled) return;
+        if (USE_HTTP_API && e instanceof ApiError && e.status === 404) setNoAccess(true);
+        else setLoadError(errMsg(e));
+      });
 
     return () => {
       cancelled = true;
@@ -221,6 +232,12 @@ export function EditorPage() {
   }, [roleNotice]);
 
 
+  useEffect(() => {
+    if (!USE_HTTP_API || doc?.role !== 'owner') return;
+    api.listAccessRequests(documentId).then((r) => setRequestCount(r.length), (e) => console.error('access requests:', e));
+  }, [documentId, doc?.role, sharing]);
+
+  if (noAccess) return <RequestAccess documentId={documentId} onGranted={reopen} />;
   const fatalError = loadError || (provider instanceof ServerCollabProvider ? provider.closedReason : '');
   if (fatalError) {
     return (
@@ -385,8 +402,16 @@ export function EditorPage() {
           )}
         </DropdownMenu>
 
-        <Button variant="outline" size="sm" onClick={() => setSharing(true)}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setSharing(true)}
+          aria-label={requestCount ? `Share (${requestCount} request${requestCount === 1 ? '' : 's'})` : undefined}
+        >
           <IconShare /> Share
+          {requestCount > 0 && (
+            <span className="rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">{requestCount}</span>
+          )}
         </Button>
         <AccountMenu dark={dark} onDarkChange={setDark} fontSize={fontSize} onFontSizeChange={setFontSize} />
       </header>

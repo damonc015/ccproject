@@ -17,7 +17,7 @@ const table = (keys: Array<[string, 'HASH' | 'RANGE']>, extra: Record<string, un
   });
 
 test('D-39: every application table, keyed by the shared contract, kept on stack deletion', () => {
-  template.resourceCountIs('AWS::DynamoDB::Table', 6);
+  template.resourceCountIs('AWS::DynamoDB::Table', 7);
   table([['userId', 'HASH']], {
     GlobalSecondaryIndexes: [Match.objectLike({ IndexName: 'email-index', KeySchema: [{ AttributeName: 'email', KeyType: 'HASH' }] })],
   });
@@ -30,6 +30,10 @@ test('D-39: every application table, keyed by the shared contract, kept on stack
   });
   table([['documentId', 'HASH'], ['versionId', 'RANGE']]);
   table([['documentId', 'HASH'], ['threadId', 'RANGE']], { TimeToLiveSpecification: { AttributeName: 'expiresAt', Enabled: true } });
+});
+
+test('D-46: access requests per document and person, expiring by TTL', () => {
+  table([['documentId', 'HASH'], ['userId', 'RANGE']], { TimeToLiveSpecification: { AttributeName: 'expiresAt', Enabled: true } });
 });
 
 test('RunStatus lives here (not in ExecStack) with the document-index for the purge', () => {

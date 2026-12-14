@@ -53,6 +53,7 @@ export async function dynamoHarness(endpoint: string, s3 = new FakeS3()): Promis
   const tables: DynamoTables = {
     users: `${prefix}Users`, documents: `${prefix}Documents`, members: `${prefix}Members`,
     versions: `${prefix}Versions`, commentThreads: `${prefix}CommentThreads`, runs: `${prefix}RunStatus`,
+    accessRequests: `${prefix}AccessRequests`,
   };
   const attrs = (...names: string[]) => names.map((AttributeName) => ({ AttributeName, AttributeType: S }));
   const specs: CreateTableCommandInput[] = [
@@ -61,6 +62,7 @@ export async function dynamoHarness(endpoint: string, s3 = new FakeS3()): Promis
     { TableName: tables.members, ...key('documentId', 'userId'), AttributeDefinitions: attrs('documentId', 'userId'), GlobalSecondaryIndexes: [gsi('user-index', 'userId', 'documentId')] },
     { TableName: tables.versions, ...key('documentId', 'versionId'), AttributeDefinitions: attrs('documentId', 'versionId') },
     { TableName: tables.commentThreads, ...key('documentId', 'threadId'), AttributeDefinitions: attrs('documentId', 'threadId') },
+    { TableName: tables.accessRequests, ...key('documentId', 'userId'), AttributeDefinitions: attrs('documentId', 'userId') },
     { TableName: tables.runs, ...key('jobId'), AttributeDefinitions: attrs('jobId', 'documentId'), GlobalSecondaryIndexes: [gsi('document-index', 'documentId')] },
   ];
   await Promise.all(specs.map((spec) => raw.send(new CreateTableCommand({ ...spec, BillingMode: 'PAY_PER_REQUEST' }))));

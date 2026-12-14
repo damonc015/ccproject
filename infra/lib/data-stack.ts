@@ -17,6 +17,7 @@ export class DataStack extends cdk.Stack {
   readonly versions: dynamodb.Table;
   readonly commentThreads: dynamodb.Table;
   readonly runStatus: dynamodb.Table;
+  readonly accessRequests: dynamodb.Table;
   readonly documentsBucket: s3.Bucket;
   readonly accessChangeQueue: sqs.Queue;
 
@@ -47,6 +48,8 @@ export class DataStack extends cdk.Stack {
 
     this.versions = table("Versions", "documentId", "versionId");
     this.commentThreads = table("CommentThreads", "documentId", "threadId", { timeToLiveAttribute: "expiresAt" });
+    // D-46: requests to join a document from its shared link; pending ones expire after 30 days.
+    this.accessRequests = table("AccessRequests", "documentId", "userId", { timeToLiveAttribute: "expiresAt" });
 
     // Moved from ExecStack so destroying the sandbox stack between sessions keeps run history.
     this.runStatus = table("RunStatus", "jobId", undefined, { tableName: "RunStatus" });

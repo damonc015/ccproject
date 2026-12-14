@@ -30,6 +30,15 @@ export interface DocumentSummary {
   updatedAt: string;
 }
 
+/** D-46: a pending request to join a document, seen only by its owner. */
+export interface AccessRequest {
+  userId: string;
+  email: string;
+  name: string;
+  message: string;
+  createdAt: string;
+}
+
 export interface Collaborator {
   userId: string;
   email: string;
@@ -102,6 +111,11 @@ export interface Api {
   listCollaborators(documentId: string): Promise<Collaborator[]>;
   shareDocument(documentId: string, email: string, role: Role): Promise<Collaborator[]>;
   unshareDocument(documentId: string, userId: string): Promise<Collaborator[]>;
+  /** Always succeeds, whether or not the document exists (D-46). */
+  requestAccess(documentId: string, message: string): Promise<void>;
+  listAccessRequests(documentId: string): Promise<AccessRequest[]>;
+  approveAccessRequest(documentId: string, userId: string, role: Role): Promise<Collaborator[]>;
+  denyAccessRequest(documentId: string, userId: string): Promise<void>;
 
   // LF2: versions (list + preview). Create/restore go through the collab server in production.
   listVersions(documentId: string): Promise<VersionMeta[]>;

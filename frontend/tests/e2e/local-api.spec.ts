@@ -113,7 +113,7 @@ test("local API: persistence, previews, registered sharing, role changes and rev
     await expect(share.getByLabel("Role for Grace")).toHaveCount(0);
     await guest.goto(documentUrl);
     await guest.reload();
-    await expect(guest.getByRole("alert")).toHaveText("Document not found.");
+    await expect(guest.getByRole("alert")).toHaveText("This document doesn't exist or you don't have access.");
     await guest.getByRole("link", { name: "Back to documents" }).click();
     await expect(
       guest.getByRole("link").filter({ hasText: "person3-e2e.py" }),
@@ -1428,5 +1428,65 @@ test("local registration is disabled and an outsider cannot open the seeded docu
     page.getByText("No documents yet.", { exact: false }),
   ).toBeVisible();
   await page.goto("/#/doc/doc_demo");
-  await expect(page.getByRole("alert")).toHaveText("Document not found.");
+  // D-46: the same answer for a missing or forbidden document, with a way to ask for access.
+  await expect(page.getByRole("alert")).toHaveText("This document doesn't exist or you don't have access.");
+  await expect(page.getByRole("button", { name: "Request access" })).toBeVisible();
 });
+
+test("someone without access requests it from the link, and the owner approves or denies it in Share (D-46)", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, "demo@example.com");
+  const open = async (title: string) => {
+    await page.getByRole("button", { name: "+ New document" }).click();
+    await page.getByRole("dialog").getByLabel("Title").fill(title);
+    await page.getByRole("dialog").getByRole("button", { name: "Create", exact: true }).click();
+    await expect(page.locator(".cm-content")).toBeVisible();
+    return page.url().split("#")[1];
+  };
+  const deniedDoc = await open("request-denied.py");
+  await page.getByRole("link", { name: "Back to documents" }).click();
+  const approvedDoc = await open("request-approved.py");
+
+  const outsider = await (await browser.newContext()).newPage();
+  await signIn(outsider, "outsider@example.com");
+  const ask = async (path: string, message: string) => {
+    await outsider.goto(`http://127.0.0.1:5174/#${path}`);
+    await expect(outsider.getByRole("alert")).toHaveText("This document doesn't exist or you don't have access.");
+    await outsider.getByLabel("Message to the owner (optional)").fill(message);
+    await outsider.getByRole("button", { name: "Request access" }).click();
+    await expect(outsider.getByText("Request sent", { exact: false })).toBeVisible();
+  };
+  await ask(deniedDoc, "Can I see this?");
+
+  // Owner: the Share button counts pending requests; the list sits below the people and above Copy link.
+  await page.goto(`http://127.0.0.1:5174/#${deniedDoc}`);
+  await expect(page.getByRole("button", { name: "Share (1 request)" })).toBeVisible();
+  await page.getByRole("button", { name: "Share (1 request)" }).click();
+  const dialog = page.getByRole("dialog");
+  const request = dialog.getByRole("listitem").filter({ hasText: "outsider@example.com" });
+  await expect(request).toContainText("Can I see this?");
+  await request.getByRole("button", { name: "Deny" }).click();
+  await expect(dialog.getByText("outsider@example.com")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Done" }).click();
+
+  await ask(approvedDoc, "Please add me");
+  await page.goto(`http://127.0.0.1:5174/#${approvedDoc}`);
+  await page.getByRole("button", { name: "Share (1 request)" }).click();
+  const people = await dialog.getByRole("list", { name: "People with access" }).boundingBox();
+  const requests = await dialog.getByRole("list", { name: "Access requests" }).boundingBox();
+  const copy = await dialog.getByRole("button", { name: "Copy link" }).boundingBox();
+  expect(people!.y).toBeLessThan(requests!.y);
+  expect(requests!.y).toBeLessThan(copy!.y);
+  const pending = dialog.getByRole("list", { name: "Access requests" }).getByRole("listitem");
+  await pick(pending.getByRole("combobox", { name: "Role for Outsider" }), "commenter");
+  await pending.getByRole("button", { name: "Approve" }).click();
+  await expect(dialog.getByRole("list", { name: "Access requests" })).toHaveCount(0);
+  await expect(dialog.getByRole("list", { name: "People with access" })).toContainText("outsider@example.com");
+
+  // The requester's waiting page opens the document by itself, with the approved role.
+  await expect(outsider.locator(".cm-content")).toBeVisible({ timeout: 15000 });
+  await expect(outsider.getByText("You can comment but not edit", { exact: false })).toBeVisible();
+});
+

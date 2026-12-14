@@ -54,6 +54,7 @@ export class ApiStack extends cdk.Stack {
       VERSIONS_TABLE: data.versions.tableName,
       COMMENT_THREADS_TABLE: data.commentThreads.tableName,
       RUN_STATUS_TABLE: data.runStatus.tableName,
+      ACCESS_REQUESTS_TABLE: data.accessRequests.tableName,
       DOCUMENTS_BUCKET: data.documentsBucket.bucketName,
       ACCESS_CHANGE_QUEUE_URL: data.accessChangeQueue.queueUrl,
       COGNITO_USER_POOL_ID: auth.userPool.userPoolId,
@@ -96,6 +97,7 @@ export class ApiStack extends cdk.Stack {
     data.documents.grantReadWriteData(lf1);
     data.members.grantReadWriteData(lf1);
     data.commentThreads.grantReadWriteData(lf1);
+    data.accessRequests.grantReadWriteData(lf1);
     data.versions.grantReadData(lf1);
     data.accessChangeQueue.grantSendMessages(lf1);
     // D-31: delete the document's S3 prefix after the database commit.
@@ -136,6 +138,7 @@ export class ApiStack extends cdk.Stack {
     data.versions.grantReadWriteData(lf5);
     data.commentThreads.grantReadWriteData(lf5);
     data.runStatus.grantReadWriteData(lf5);
+    data.accessRequests.grantReadWriteData(lf5);
     const purgeFailures = new sqs.Queue(this, "PurgeDLQ", { retentionPeriod: cdk.Duration.days(14) });
     lf5.addEventSource(new DynamoEventSource(data.documents, {
       startingPosition: lambda.StartingPosition.LATEST,
