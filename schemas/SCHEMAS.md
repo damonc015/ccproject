@@ -1,8 +1,10 @@
-# Person 4 execution contract
+# Data contract
 
-Person 2 creates the job and sends the message. Person 4 runs it and updates the item. Person 3 reads the item. Person 1 displays it.
+Shared names and shapes used by more than one part. The first half covers code runs: the collaboration
+server creates the job and sends the message, the dispatcher and sandbox run it and update the record,
+the API returns it, and the frontend displays it.
 
-These names stay fixed once this file is merged.
+# Code runs
 
 ## Resources
 
@@ -17,11 +19,13 @@ These names stay fixed once this file is merged.
 | Task definition | `SandboxPython` |
 | ECR repository | `sandbox-python` |
 | Container name | `sandbox` |
-| Language | `python` only |
+| Language | `python` or `javascript` (one image with Python 3.12 and Node 22) |
 
 ## SQS message
 
-Person 2 sends this as the message body. Person 4 also uses it for CLI tests.
+The collaboration server sends this as the message body after writing the `RunStatus` item. For a
+manual test, put the item first. The message carries no code or stdin: they are in the item, because ECS
+caps the environment values passed to `RunTask` at 8 KB.
 
 ```json
 {
@@ -29,8 +33,6 @@ Person 2 sends this as the message body. Person 4 also uses it for CLI tests.
   "documentId": "doc_123",
   "requestedBy": "cognito-user-sub",
   "language": "python",
-  "code": "print('Hello world')",
-  "stdin": "",
   "timeoutSec": 10
 }
 ```
@@ -38,36 +40,76 @@ Person 2 sends this as the message body. Person 4 also uses it for CLI tests.
 | Field | Required | Rule |
 |---|---|---|
 | `jobId` | yes | UUID. Primary key of the `RunStatus` item. |
-| `documentId` | yes in production | Person 3 uses it to check who may see the run. CLI tests may omit it. |
-| `requestedBy` | yes in production | Cognito user sub. CLI tests may omit it. |
-| `language` | yes | Only `python`. Any other value is stored as `failed` with `error` `BAD_LANGUAGE`. |
-| `code` | yes | Full source string. Maximum 7,000 characters. Longer source is `failed` with `error` `CODE_TOO_LARGE`. |
-| `stdin` | no | Reserved. An empty string means no input. |
-| `timeoutSec` | no | Person 4 clamps this to a maximum of 10 seconds. |
+| `documentId` | yes in production | The API uses it to check who may see the run. Manual tests may omit it. |
+| `requestedBy` | yes in production | Cognito user sub. Manual tests may omit it. |
+| `language` | yes | `python` or `javascript`. Any other value is stored as `failed` with `error` `BAD_LANGUAGE`. |
+| `timeoutSec` | no | Clamped to a maximum of 10 seconds. |
 
 ## RunStatus item
 
 | Attribute | Type | Written by | Meaning |
 |---|---|---|---|
-| `jobId` | S | Person 2 | Partition key |
-| `documentId` | S | Person 2 | Used by Person 3 for the access check |
-| `requestedBy` | S | Person 2 | Cognito sub |
-| `language` | S | Person 2 | `python` |
-| `status` | S | Person 2, then Person 4 | `queued`, `running`, `completed`, or `failed` |
-| `stdout` | S | Person 4 | Program output, cut at 20,000 characters |
-| `stderr` | S | Person 4 | Error output, cut at 20,000 characters |
-| `exitCode` | N | Person 4 | Process exit code. A timeout uses `124`. |
-| `error` | S | Person 4 | Empty on success. Otherwise `TIMEOUT`, `BAD_LANGUAGE`, `CODE_TOO_LARGE`, or `DISPATCH_FAILED`. |
-| `createdAt` | S | Person 2 | ISO-8601 time when the job was queued |
-| `startedAt` | S | Person 4 | ISO-8601 time when status becomes `running` |
-| `finishedAt` | S | Person 4 | ISO-8601 time when status becomes `completed` or `failed` |
-| `taskArn` | S | Person 4 | Fargate task ARN |
-| `ttl` | N | Person 2 | Optional Unix epoch expiry |
+| `jobId` | S | Collaboration server | Partition key |
+| `documentId` | S | Collaboration server | Used by the API for the access check |
+| `requestedBy` | S | Collaboration server | Cognito sub |
+| `language` | S | Collaboration server | `python` or `javascript` (the document's language) |
+| `code` | S | Collaboration server | Full source, at most 64,000 characters; `runner.py` reads it. Missing: `failed` with `DISPATCH_FAILED`; longer: `CODE_TOO_LARGE` |
+| `stdin` | S | Collaboration server | Optional program input (future work); empty or missing means none |
+| `status` | S | Collaboration server, then dispatcher and sandbox | `queued`, `running`, `completed`, or `failed` |
+| `stdout` | S | Sandbox | Program output, cut at 20,000 characters |
+| `stderr` | S | Sandbox | Error output, cut at 20,000 characters |
+| `exitCode` | N | Sandbox | Process exit code. A timeout uses `124`. |
+| `error` | S | Sandbox | Empty on success. Otherwise `TIMEOUT`, `BAD_LANGUAGE`, `CODE_TOO_LARGE`, or `DISPATCH_FAILED`. |
+| `createdAt` | S | Collaboration server | ISO-8601 time when the job was queued |
+| `startedAt` | S | Sandbox | ISO-8601 time when status becomes `running` |
+| `finishedAt` | S | Sandbox | ISO-8601 time when status becomes `completed` or `failed` |
+| `taskArn` | S | Sandbox | Fargate task ARN |
+| `ttl` | N | Collaboration server | Optional Unix epoch expiry |
 
-Person 2 writes the item with `status` set to `queued` before sending the SQS message. Person 4 changes `queued` to `running` only if the item is still `queued`. A second delivery of the same message does not start another task.
+The collaboration server writes the item with `status` set to `queued` before sending the SQS message. The dispatcher changes `queued` to `running` only if the item is still `queued`. A second delivery of the same message does not start another task.
 
 A timeout stays `status` `failed` with `error` `TIMEOUT` and `exitCode` `124`.
 
 ## Status API
 
-Person 3 returns these fields for one `jobId`: `status`, `stdout`, `stderr`, `exitCode`, `error`, `startedAt`, `finishedAt`. Person 1 polls until `status` is `completed` or `failed`.
+The API returns these fields for one `jobId`: `status`, `stdout`, `stderr`, `exitCode`, `error`, `startedAt`, `finishedAt`. The frontend polls until `status` is `completed` or `failed`.
+
+---
+
+# Application data (DynamoDB and S3)
+
+The API (LF1 to LF3, LF5) and the collaboration server read and write the same items, so these names
+and keys are shared. Table names are plain
+CDK-set names passed to every function and task as environment variables.
+
+## Tables
+
+| Table | Partition key | Sort key | Indexes | Written by | Notes |
+|---|---|---|---|---|---|
+| `Users` | `userId` (Cognito `sub`) | | GSI `email-index` (PK `email`) | API, on first call | `email` lowercase and trimmed; `name` |
+| `Documents` | `documentId` | | | API (create, rename, delete); collaboration server (`updatedAt`, `lastEditedBy` on save) | `title`, `language` (`python` or `javascript`), `ownerId`, `createdAt`, `updatedAt`, `lastEditedBy`. Stream `KEYS_ONLY` triggers the purge Lambda LF5 |
+| `Members` | `documentId` | `userId` | GSI `user-index` (PK `userId`, SK `documentId`) for the gallery | API | `role`: `owner`, `editor`, `commenter` or `viewer`. **The owner has a member item too** (unlike SQLite, where the owner is only `documents.ownerId`), so one `GetItem` answers every role check |
+| `Versions` | `documentId` | `versionId` | | Collaboration server | `label`, `createdBy`, `createdByName`, `createdAt`. Text is in S3, not the item. Listed newest first by sorting on `createdAt` in code (versions per document are few) |
+| `CommentThreads` | `documentId` | `threadId` | | API | Fields as in SQLite `comment_threads`; `replies` is a list attribute (`list_append`). TTL on `expiresAt` (resolved threads expire after 30 days) |
+| `RunStatus` | `jobId` | | GSI `document-index` (PK `documentId`) for the purge | Collaboration server, then LF4 and the sandbox | See "RunStatus item" above |
+
+Deleting a document: LF1 deletes the `Documents` item and every `Members` item of the document
+in one transaction; LF5 then deletes the document's `Versions`, `CommentThreads` and `RunStatus`
+items.
+
+## S3 (one bucket, name passed as `DOCUMENTS_BUCKET`)
+
+| Key | Written by | Content |
+|---|---|---|
+| `documents/<documentId>/state.bin` | Collaboration server | Yjs binary, the source of truth |
+| `documents/<documentId>/content.txt` | Collaboration server | Plain text, for previews and downloads |
+| `documents/<documentId>/versions/<versionId>.txt` | Collaboration server | Text of one saved version (LF2 reads it for previews) |
+
+Everything for one document sits under `documents/<documentId>/`, so deletion removes one prefix.
+A missing `state.bin` means an empty document.
+
+## Access-change queue
+
+SQS queue `AccessChangeQueue`. LF1 sends `{ "documentId": "...", "deleted": false }` after
+every committed share, role change or removal, and `"deleted": true` after a deletion. The
+collaboration server long-polls it.

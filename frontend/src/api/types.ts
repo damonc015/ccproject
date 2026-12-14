@@ -1,5 +1,5 @@
 // Shapes the frontend expects from the backend.
-// Run fields mirror schemas/SCHEMAS.md (Person 4 contract, served by Person 3).
+// Run fields mirror schemas/SCHEMAS.md.
 
 export type Language = 'python' | 'javascript';
 

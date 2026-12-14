@@ -4,8 +4,8 @@ import type { Awareness } from 'y-protocols/awareness';
 import { ApiError } from '../api/types';
 import type { ConnStatus, PresenceUser, SaveStatus } from './mockProvider';
 
-// Real counterpart of MockCollabProvider: same fields the editor uses, backed by Person 2's
-// Hocuspocus server (collab-server/README.md describes the message contract).
+// Real counterpart of MockCollabProvider: same fields the editor uses, backed by the
+// Hocuspocus server (message types: handleMessage in collab-server/src/server.ts).
 
 interface Options {
   url: string;

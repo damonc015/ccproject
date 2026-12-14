@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import * as Y from 'yjs';
 import { LocalBackend } from '../src/local.js';
 
-// Stand-in for Person 3's local Express API (backend/), same routes and shapes.
+// Stand-in for the local Express API (backend/), same routes and shapes.
 interface Call { method: string; path: string; user?: string; body?: any }
 let api: Server;
 let calls: Call[];

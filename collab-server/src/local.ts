@@ -1,4 +1,4 @@
-// Local development adapter: talks to Person 3's local API (backend/, dev identity header)
+// Local development adapter: talks to the local API (backend/, dev identity header)
 // and keeps Yjs state on disk. The AWS adapter (S3, DynamoDB, SQS) replaces this.
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
