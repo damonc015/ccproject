@@ -137,7 +137,8 @@ export function EditorPage() {
         const readOnly = !canEditCode(meta.role);
         if (USE_COLLAB_SERVER) {
           if (!user || !collabToken) throw new Error('Not signed in.');
-          created = new ServerCollabProvider({ url: COLLAB_URL, documentId, token: collabToken, user: me, readOnly });
+          const token = USE_MOCK_AUTH ? collabToken : getCognitoIdToken;
+          created = new ServerCollabProvider({ url: COLLAB_URL, documentId, token, user: me, readOnly });
         } else {
           const mock = new MockCollabProvider({
             user: me,
