@@ -1,8 +1,25 @@
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { CommentsPanel } from "./CommentsPanel";
 import { SaveVersionButton, VersionsPanel } from "./VersionsPanel";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 import { IconChevronRight, IconHistory, IconMessage } from "./ui/icons";
+import { Panel, ResizeHandle } from "./ui/panel";
+
+/** Same breakpoint as the editor layout (`max-[760px]`): below it the panels stack under the editor. */
+const NARROW = "(max-width: 760px)";
+const MIN_PANEL = 120;
+const MIN_EDITOR = 160;
+
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
+  useEffect(() => {
+    const query = window.matchMedia(NARROW);
+    const onChange = () => setNarrow(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+  return narrow;
+}
 
 export type SideTab = "versions" | "comments";
 type Tab = SideTab;
@@ -11,6 +28,7 @@ type Tab = SideTab;
  * Right of the editor: Versions and Comments. Both icon tabs stay in the rail on the right edge;
  * the open one is highlighted. Both start closed; at most one is open, and with both collapsed the editor takes the width.
  * Comments is omitted for viewers (and without an HTTP API).
+ * On narrow screens they stack under the editor as collapsible, resizable windows, like Output.
  */
 export function SidePanel(props: {
   versions: ComponentProps<typeof VersionsPanel>;
@@ -31,6 +49,48 @@ export function SidePanel(props: {
       : []),
   ];
   const active = tabs.find((t) => t.id === open);
+  const narrow = useNarrow();
+  const [heights, setHeights] = useState<Record<Tab, number>>({ versions: 260, comments: 300 });
+
+  const saveButton = versions.canEdit && !versions.viewing && (
+    <SaveVersionButton saveVersion={versions.saveVersion} onSaved={() => setVersionsKey((k) => k + 1)} />
+  );
+  const body = (tab: Tab) =>
+    tab === "versions" ? <VersionsPanel key={versionsKey} {...versions} /> : <CommentsPanel {...comments!} />;
+
+  if (narrow) {
+    return (
+      <>
+        {tabs.map((t) => {
+          const isOpen = open === t.id;
+          return (
+            <Fragment key={t.id}>
+              {isOpen && (
+                <ResizeHandle
+                  label={`Resize ${t.title}`}
+                  value={heights[t.id]}
+                  onChange={(h) => setHeights((all) => ({ ...all, [t.id]: h }))}
+                  min={MIN_PANEL}
+                  max={(el) => el.parentElement!.clientHeight - MIN_EDITOR}
+                  grow="up"
+                />
+              )}
+              <Panel
+                title={t.title}
+                open={isOpen}
+                onOpenChange={(next) => setOpen(next ? t.id : null)}
+                actions={isOpen && t.id === "versions" ? saveButton : undefined}
+                className="shrink-0"
+                style={isOpen ? { height: heights[t.id] } : undefined}
+              >
+                {body(t.id)}
+              </Panel>
+            </Fragment>
+          );
+        })}
+      </>
+    );
+  }
 
   return (
     <div className="flex min-h-0 shrink-0 gap-2 max-[760px]:max-h-[45%]">
@@ -52,21 +112,10 @@ export function SidePanel(props: {
                 <IconChevronRight />
               </span>
             </button>
-            {active.id === "versions" &&
-              versions.canEdit &&
-              !versions.viewing && (
-                <SaveVersionButton
-                  saveVersion={versions.saveVersion}
-                  onSaved={() => setVersionsKey((k) => k + 1)}
-                />
-              )}
+            {active.id === "versions" && saveButton}
           </div>
           <div className="flex min-h-0 flex-1 flex-col p-3">
-            {active.id === "versions" ? (
-              <VersionsPanel key={versionsKey} {...versions} />
-            ) : (
-              <CommentsPanel {...comments!} />
-            )}
+            {body(active.id)}
           </div>
         </section>
       )}
