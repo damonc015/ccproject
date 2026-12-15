@@ -667,7 +667,14 @@ test("Demo menu: fail the next save, simulate run results, and a slow network", 
   const editor = page.locator(".cm-content");
   await editor.fill("print(1)");
   await expect(page.locator(".save-saved")).toBeVisible();
-  const demo = page.getByRole("button", { name: "Demo", exact: true });
+  // Demo tools live in the account menu, in a section that starts collapsed.
+  const demo = {
+    async click() {
+      await page.getByRole("button", { name: "Demo User, account menu", exact: true }).click();
+      const section = page.getByRole("menuitem", { name: "Demo tools" });
+      if ((await section.getAttribute("aria-expanded")) !== "true") await section.click();
+    },
+  };
 
   // 1. Save failure and retry.
   await demo.click();
@@ -897,15 +904,32 @@ test("top-bar menus: one open at a time, closed by outside clicks and Escape", a
   const openMenus = page.getByRole("menu");
 
   await expect(account).toContainText("Demo User");
-  await trigger("Demo").click();
-  await expect(trigger("Demo")).toHaveAttribute("aria-expanded", "true");
+  await expect(trigger("Demo")).toHaveCount(0); // demo tools moved into the account menu
   await account.click();
   await expect(account).toHaveAttribute("aria-expanded", "true");
-  await expect(trigger("Demo")).toHaveAttribute("aria-expanded", "false");
   await expect(openMenus).toHaveCount(1);
 
   await page.locator(".cm-content").click();
   await expect(openMenus).toHaveCount(0);
+
+  // Demo tools: a collapsed section between the settings and Sign out; it expands in place.
+  await account.click();
+  const demoTools = page.getByRole("menuitem", { name: "Demo tools" });
+  await expect(demoTools).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("menuitem", { name: "Go offline" })).toHaveCount(0);
+  const fontRow = await page.getByRole("menuitem", { name: "Larger font" }).boundingBox();
+  const signOutRow = await page.getByRole("menuitem", { name: "Sign out", exact: true }).boundingBox();
+  const demoRow = await demoTools.boundingBox();
+  expect(fontRow!.y).toBeLessThan(demoRow!.y);
+  expect(demoRow!.y).toBeLessThan(signOutRow!.y);
+  await demoTools.click();
+  await expect(demoTools).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("menuitem", { name: "Go offline" }).click();
+  await expect(page.locator(".conn-disconnected")).toBeVisible();
+  await account.click();
+  await page.getByRole("menuitem", { name: "Demo tools" }).click();
+  await page.getByRole("menuitem", { name: "Reconnect" }).click();
+  await expect(page.locator(".conn-connected")).toBeVisible();
 
   // Account menu: identity, settings (dark mode switch, font size), Sign out. Settings keep it open.
   await account.click();
@@ -939,7 +963,7 @@ test("top-bar menus: one open at a time, closed by outside clicks and Escape", a
 
   // Share opens a modal dialog, which hides the rest of the page from the accessibility tree,
   // so the closed menu is checked in the DOM rather than by role.
-  await trigger("Demo").click();
+  await account.click();
   await trigger("Share").click();
   await expect(
     page.getByRole("dialog", { name: "Share document" }),

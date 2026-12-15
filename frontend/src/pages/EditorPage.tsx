@@ -20,7 +20,6 @@ import { AccountMenu, FONT_PRESETS, nearestPreset } from '../components/HeaderMe
 import { Badge, roleTone, type Tone } from '../components/ui/badge';
 import { Button, buttonClass } from '../components/ui/button';
 import {
-  DropdownMenu,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -290,6 +289,50 @@ export function EditorPage() {
     setRunBusy(false);
   }
 
+  const demoTools = (
+    <>
+          <DropdownMenuItem onSelect={() => (provider.status === 'disconnected' ? provider.connect() : provider.disconnect())}>
+            {provider.status === 'disconnected' ? 'Reconnect' : 'Go offline'}
+          </DropdownMenuItem>
+          {provider instanceof ServerCollabProvider && (
+            <DropdownMenuSwitch
+              checked={provider.slowNetwork}
+              onCheckedChange={(on) => {
+                provider.slowNetwork = on;
+                rerender();
+              }}
+            >
+              Slow network (2 s)
+            </DropdownMenuSwitch>
+          )}
+          {/* Needs the server's demo tools (DEMO_TOOLS=true, never in AWS) or the in-browser mock. */}
+          {(USE_LOCAL_API || provider instanceof MockCollabProvider) && <DropdownMenuItem
+            disabled={!canEdit}
+            onSelect={async () => {
+              if (provider instanceof ServerCollabProvider) await provider.request('failNextSave').catch(() => {});
+              else provider.failNextSave = true;
+              rerender();
+            }}
+          >
+            Fail the next save
+          </DropdownMenuItem>}
+          {provider instanceof MockCollabProvider && (
+            <DropdownMenuItem onSelect={() => provider.simulatePeerEdit()}>Simulate collaborator edit</DropdownMenuItem>
+          )}
+          {USE_LOCAL_API && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Next run result</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={nextRun ?? 'normal'} onValueChange={(v) => setNextRun(v === 'normal' ? null : (v as SimulatedRun))}>
+                {RUN_RESULTS.map(([value, label]) => (
+                  <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </>
+          )}
+    </>
+  );
+
   const fileName = fileNameFor(doc.title, doc.language);
 
 
@@ -361,46 +404,6 @@ export function EditorPage() {
           {runBusy ? 'Running…' : <><IconPlay /> Run</>}
         </Button>
 
-        <DropdownMenu label="Demo">
-          <DropdownMenuItem onSelect={() => (provider.status === 'disconnected' ? provider.connect() : provider.disconnect())}>
-            {provider.status === 'disconnected' ? 'Reconnect' : 'Drop connection'}
-          </DropdownMenuItem>
-          {provider instanceof ServerCollabProvider && (
-            <DropdownMenuSwitch
-              checked={provider.slowNetwork}
-              onCheckedChange={(on) => {
-                provider.slowNetwork = on;
-                rerender();
-              }}
-            >
-              Slow network (2 s)
-            </DropdownMenuSwitch>
-          )}
-          <DropdownMenuItem
-            disabled={!canEdit}
-            onSelect={async () => {
-              if (provider instanceof ServerCollabProvider) await provider.request('failNextSave').catch(() => {});
-              else provider.failNextSave = true;
-              rerender();
-            }}
-          >
-            Fail the next save
-          </DropdownMenuItem>
-          {provider instanceof MockCollabProvider && (
-            <DropdownMenuItem onSelect={() => provider.simulatePeerEdit()}>Simulate collaborator edit</DropdownMenuItem>
-          )}
-          {USE_LOCAL_API && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel className="pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Next run result</DropdownMenuLabel>
-              <DropdownMenuRadioGroup value={nextRun ?? 'normal'} onValueChange={(v) => setNextRun(v === 'normal' ? null : (v as SimulatedRun))}>
-                {RUN_RESULTS.map(([value, label]) => (
-                  <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </>
-          )}
-        </DropdownMenu>
 
         <Button
           variant="outline"
@@ -413,7 +416,7 @@ export function EditorPage() {
             <span className="rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">{requestCount}</span>
           )}
         </Button>
-        <AccountMenu dark={dark} onDarkChange={setDark} fontSize={fontSize} onFontSizeChange={setFontSize} />
+        <AccountMenu dark={dark} onDarkChange={setDark} fontSize={fontSize} onFontSizeChange={setFontSize} demo={demoTools} />
       </header>
       <LocalNotice />
       {roleNotice && (
