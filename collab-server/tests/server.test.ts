@@ -477,3 +477,14 @@ describe('AWS adapter hooks (D-29, D-30, D-35)', () => {
 test('D-34: the code limit is 64,000 characters, well above the old 7,000 ECS override limit', () => {
   assert.equal(MAX_CODE_LENGTH, 64_000);
 });
+
+test('a failed save is logged as "save failed" so CloudWatch can count it', async (t) => {
+  const logged: string[] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => { logged.push(args.map(String).join(' ')); });
+  const a = await open('doc1', 't-owner');
+  backend.failSaves = true;
+  a.text.insert(0, 'x');
+  await until(() => a.stateless.some((p) => JSON.parse(p).type === 'saveFailed'));
+  assert.ok(logged.some((line) => line.includes('save failed for doc1')), logged.join('\n'));
+  backend.failSaves = false;
+});

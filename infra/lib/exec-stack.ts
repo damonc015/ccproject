@@ -5,6 +5,7 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
 import * as ecs from "aws-cdk-lib/aws-ecs";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 import { Construct } from "constructs";
@@ -88,6 +89,16 @@ export class ExecStack extends cdk.Stack {
       securityGroups: [props.taskSecurityGroup],
       minHealthyPercent: 0,
       maxHealthyPercent: 200,
+    });
+
+    // Console-only alarm: a job that failed three deliveries (a container died or the item was unreadable).
+    deadLetterQueue.metricApproximateNumberOfMessagesVisible().createAlarm(this, "RunFailuresAlarm", {
+      alarmName: "CollabCode-RunFailures",
+      alarmDescription: "A run job reached RunQueueDLQ after 3 failed deliveries. Inspect the queue and the sandbox logs.",
+      threshold: 0,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
 
     new cdk.CfnOutput(this, "QueueUrl", { value: queue.queueUrl });

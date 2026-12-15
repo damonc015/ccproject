@@ -1,4 +1,5 @@
 import * as cdk from "aws-cdk-lib";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as sqs from "aws-cdk-lib/aws-sqs";
@@ -65,6 +66,16 @@ export class DataStack extends cdk.Stack {
     const accessChangeDlq = new sqs.Queue(this, "AccessChangeDLQ", { retentionPeriod: cdk.Duration.days(14) });
     this.accessChangeQueue = new sqs.Queue(this, "AccessChangeQueue", {
       deadLetterQueue: { queue: accessChangeDlq, maxReceiveCount: 5 },
+    });
+
+    // Console-only alarm: an access-change event the collaboration server failed to handle 5 times.
+    accessChangeDlq.metricApproximateNumberOfMessagesVisible().createAlarm(this, "AccessChangeFailuresAlarm", {
+      alarmName: "CollabCode-AccessChangeFailures",
+      alarmDescription: "An access-change event reached AccessChangeDLQ. Open sessions may keep an old role until the 5-minute re-check.",
+      threshold: 0,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
 
     new cdk.CfnOutput(this, "DocumentsBucketName", { value: this.documentsBucket.bucketName });

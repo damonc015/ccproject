@@ -149,10 +149,21 @@ export class ApiStack extends cdk.Stack {
       filters: [lambda.FilterCriteria.filter({ eventName: lambda.FilterRule.isEqual("REMOVE") })],
     }));
     purgeFailures.metricApproximateNumberOfMessagesVisible().createAlarm(this, "PurgeFailuresAlarm", {
+      alarmName: "CollabCode-PurgeFailures",
       alarmDescription: "A deleted document's versions, runs or comments could not be purged (LF5). Inspect PurgeDLQ.",
       threshold: 0,
       evaluationPeriods: 1,
       comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+
+    // Console-only alarm: any 5xx answer (an unhandled error in a function, or a function that failed).
+    httpApi.metricServerError({ statistic: "Sum", period: cdk.Duration.minutes(5) }).createAlarm(this, "ApiServerErrorsAlarm", {
+      alarmName: "CollabCode-ApiServerErrors",
+      alarmDescription: "The API answered with a server error (5xx). Check the LF1 to LF3 logs.",
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
 

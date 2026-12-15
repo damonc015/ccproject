@@ -248,6 +248,8 @@ async function persist(backend: Backend, document: Document, documentName: strin
     if (demo?.failNextSave.delete(documentName)) throw new Error('Simulated save failure (demo tools)');
     await backend.saveState(documentName, Y.encodeStateAsUpdate(document), document.getText(TEXT_FIELD).toString(), caller);
   } catch (error) {
+    // "save failed" is the CloudWatch metric filter's pattern (CollabStack alarm CollabCode-SaveFailures).
+    console.error(`save failed for ${documentName}:`, error);
     document.broadcastStateless(JSON.stringify({ type: 'saveFailed' }));
     throw error;
   }

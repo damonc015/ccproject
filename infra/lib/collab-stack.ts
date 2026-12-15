@@ -1,5 +1,6 @@
 import * as path from "path";
 import * as cdk from "aws-cdk-lib";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
 import * as ecs from "aws-cdk-lib/aws-ecs";
@@ -62,6 +63,7 @@ export class CollabStack extends cdk.Stack {
       memoryLimitMiB: 512,
       runtimePlatform: { cpuArchitecture: ecs.CpuArchitecture.ARM64, operatingSystemFamily: ecs.OperatingSystemFamily.LINUX },
     });
+    const logGroup = new logs.LogGroup(this, "Logs", { retention: logs.RetentionDays.ONE_WEEK, removalPolicy: cdk.RemovalPolicy.DESTROY });
     taskDefinition.addContainer("collab", {
       image: ecs.ContainerImage.fromDockerImageAsset(new ecrAssets.DockerImageAsset(this, "Image", {
         directory: path.join(__dirname, "../../collab-server"),
@@ -72,7 +74,7 @@ export class CollabStack extends cdk.Stack {
       portMappings: [{ containerPort: PORT }],
       logging: ecs.LogDrivers.awsLogs({
         streamPrefix: "collab",
-        logGroup: new logs.LogGroup(this, "Logs", { retention: logs.RetentionDays.ONE_WEEK, removalPolicy: cdk.RemovalPolicy.DESTROY }),
+        logGroup,
       }),
       environment: {
         BACKEND: "aws",
@@ -116,6 +118,23 @@ export class CollabStack extends cdk.Stack {
       vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
       securityGroups: [taskSecurityGroup],
       circuitBreaker: { rollback: true },
+    });
+
+    // Console-only alarm: the server logs "save failed for <id>" whenever a save to S3 fails.
+    const saveFailures = new logs.MetricFilter(this, "SaveFailuresFilter", {
+      logGroup,
+      filterPattern: logs.FilterPattern.literal('"save failed"'),
+      metricNamespace: "CollabCode",
+      metricName: "CollabSaveFailures",
+      metricValue: "1",
+    });
+    saveFailures.metric({ statistic: "Sum", period: cdk.Duration.minutes(1) }).createAlarm(this, "SaveFailuresAlarm", {
+      alarmName: "CollabCode-SaveFailures",
+      alarmDescription: "The collaboration server failed to save a document to S3. Editors see Save failed; Hocuspocus retries on the next change.",
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
 
     this.loadBalancer.addListener("Http", { port: 80, open: false }).addTargets("Collab", {
