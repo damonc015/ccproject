@@ -1514,3 +1514,50 @@ test("someone without access requests it from the link, and the owner approves o
   await expect(outsider.getByText("You can comment but not edit", { exact: false })).toBeVisible();
 });
 
+
+test("on a narrow screen, Versions and Comments are collapsed windows under the editor that open and resize like Output", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 600, height: 950 });
+  await signIn(page, "demo@example.com");
+  await page.getByText("hello.py", { exact: true }).click();
+  await expect(page.locator(".cm-content")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Side panels" })).toHaveCount(0); // no icon rail here
+
+  const versions = page.getByRole("region", { name: "Versions" });
+  const comments = page.getByRole("region", { name: "Comments" });
+  const versionsToggle = versions.getByRole("button", { name: "Versions", exact: true });
+  const commentsToggle = comments.getByRole("button", { name: "Comments", exact: true });
+  await expect(versionsToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(commentsToggle).toHaveAttribute("aria-expanded", "false");
+
+  // Order top to bottom: editor, Versions, Comments, Output.
+  const editor = (await page.locator(".editor-host").boundingBox())!;
+  const v = (await versions.boundingBox())!;
+  const c = (await comments.boundingBox())!;
+  const o = (await page.getByRole("region", { name: "Output" }).boundingBox())!;
+  expect(v.y).toBeGreaterThan(editor.y + editor.height);
+  expect(c.y).toBeGreaterThan(v.y);
+  expect(o.y).toBeGreaterThan(c.y);
+
+  await versionsToggle.click();
+  await expect(versionsToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(versions.getByRole("button", { name: /^Current/ })).toBeVisible();
+  const handle = page.getByRole("separator", { name: "Resize Versions" });
+  const before = (await versions.boundingBox())!.height;
+  const h = (await handle.boundingBox())!;
+  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(h.x + h.width / 2, h.y - 100, { steps: 5 });
+  await page.mouse.up();
+  expect((await versions.boundingBox())!.height).toBeGreaterThan(before + 80);
+
+  // One open at a time, like the rail on wide screens.
+  await commentsToggle.click();
+  await expect(commentsToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(versionsToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(handle).toHaveCount(0);
+  await expect(page.getByRole("separator", { name: "Resize Comments" })).toBeVisible();
+  await commentsToggle.click();
+  await expect(commentsToggle).toHaveAttribute("aria-expanded", "false");
+});
