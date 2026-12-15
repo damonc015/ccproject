@@ -27,9 +27,11 @@ const outLabel = 'text-[11px] font-semibold uppercase tracking-wide text-muted-f
 interface Props {
   run: RunStatus | null;
   requestError: string;
+  /** Seconds from the Run click until the result arrived (queue, sandbox start, polling included). */
+  totalSeconds?: number | null;
 }
 
-export function RunPanel({ run, requestError }: Props) {
+export function RunPanel({ run, requestError, totalSeconds = null }: Props) {
   if (requestError) return <div className={body}><ErrorText>{requestError}</ErrorText></div>;
   if (!run) {
     return (
@@ -51,7 +53,11 @@ export function RunPanel({ run, requestError }: Props) {
           {STATUS[run.status].text}
         </Badge>
         {run.exitCode !== null && <span className="text-muted-foreground">exit code {run.exitCode}</span>}
-        {duration && <span className="text-muted-foreground">{duration}s</span>}
+        {duration && (
+          <span className="text-muted-foreground" title="Program time (in the sandbox) and total time since Run was clicked">
+            {totalSeconds === null ? `ran in ${duration}s` : `ran in ${duration}s · ${totalSeconds.toFixed(1)}s total`}
+          </span>
+        )}
       </div>
 
       {run.status === 'queued' && <p className="text-[12.5px] text-muted-foreground">Waiting for a sandbox. A cold start can take up to a minute.</p>}

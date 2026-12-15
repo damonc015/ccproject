@@ -117,6 +117,7 @@ export function EditorPage() {
   const [run, setRun] = useState<RunStatus | null>(null);
   const [runError, setRunError] = useState('');
   const [runBusy, setRunBusy] = useState(false);
+  const [runTotal, setRunTotal] = useState<number | null>(null);
   const runToken = useRef(0);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
 
@@ -265,6 +266,8 @@ export function EditorPage() {
 
   async function startRun() {
     const token = ++runToken.current;
+    const clickedAt = performance.now();
+    setRunTotal(null);
     setOutputOpen(true);
     setRunError('');
     setRunBusy(true);
@@ -279,7 +282,10 @@ export function EditorPage() {
         const status = await api.getRun(documentId, jobId);
         if (token !== runToken.current) return;
         setRun(status);
-        if (status.status === 'completed' || status.status === 'failed') break;
+        if (status.status === 'completed' || status.status === 'failed') {
+          setRunTotal((performance.now() - clickedAt) / 1000);
+          break;
+        }
         await new Promise((r) => setTimeout(r, POLL_MS));
       }
     } catch (e) {
@@ -454,7 +460,7 @@ export function EditorPage() {
             onOpenChange={setSideTab}
           />
         </div>
-        <OutputDock open={outputOpen} onOpenChange={setOutputOpen} run={run} requestError={runError} />
+        <OutputDock open={outputOpen} onOpenChange={setOutputOpen} run={run} requestError={runError} totalSeconds={runTotal} />
       </main>
 
 

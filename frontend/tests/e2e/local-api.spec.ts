@@ -1561,3 +1561,16 @@ test("on a narrow screen, Versions and Comments are collapsed windows under the 
   await commentsToggle.click();
   await expect(commentsToggle).toHaveAttribute("aria-expanded", "false");
 });
+
+test("a finished run shows the program's own time and the total time since Run was clicked", async ({ page }) => {
+  await signIn(page, "demo@example.com");
+  await page.getByText("hello.py", { exact: true }).click();
+  await expect(page.locator(".cm-content")).toBeVisible();
+  await page.getByRole("button", { name: /Run$/ }).click();
+  const output = page.getByRole("region", { name: "Output" });
+  await expect(output.getByText("[Local fixture] No code was executed.", { exact: false })).toBeVisible();
+  const timing = output.getByTitle(/Program time.*total time/);
+  await expect(timing).toHaveText(/^ran in \d+\.\ds · \d+\.\ds total$/);
+  const [ran, total] = ((await timing.textContent()) ?? "").match(/\d+\.\d/g)!.map(Number);
+  expect(total).toBeGreaterThanOrEqual(ran);
+});
