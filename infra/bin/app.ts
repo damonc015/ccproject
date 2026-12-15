@@ -7,6 +7,7 @@ import { ApiStack } from "../lib/api-stack";
 import { ExecStack } from "../lib/exec-stack";
 import { CollabStack } from "../lib/collab-stack";
 import { EdgeStack } from "../lib/edge-stack";
+import { PipelineStack } from "../lib/pipeline-stack";
 
 const app = new cdk.App();
 const env = {
@@ -32,3 +33,6 @@ const exec = new ExecStack(app, "ExecStack", {
 // Compute that costs money while running: destroy with `npx cdk destroy EdgeStack CollabStack ExecStack BaseStack`.
 const collab = new CollabStack(app, "CollabStack", { env, vpc: base.vpc, auth, data, runQueue: exec.runQueue });
 new EdgeStack(app, "EdgeStack", { env, api, collab });
+
+// CI/CD (D-47): deployed by hand; it then deploys the stacks above on every push to main.
+new PipelineStack(app, "PipelineStack", { env });

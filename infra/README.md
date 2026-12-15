@@ -11,6 +11,7 @@ CDK app (TypeScript) that deploys the whole project to one AWS account in `us-ea
 | `ExecStack` | Run queue, warm pool of sandbox containers | Destroy between sessions |
 | `CollabStack` | Collaboration server on Fargate, internal load balancer | Destroy between sessions |
 | `EdgeStack` | CloudFront, site bucket, built frontend | Destroy between sessions |
+| `PipelineStack` | CodePipeline from GitHub `main`: unit tests, then deploys the stacks above that exist | Yes |
 
 The first three cost almost nothing when idle. The last four cost about $0.14 an hour together.
 
@@ -33,6 +34,14 @@ The CloudFront address is printed as `EdgeStack.SiteUrl`. Browsers send an `Orig
 so that address must be in the API's allowed origins: it is the default in `bin/app.ts`, or pass
 `-c frontendOrigins=https://<distribution>.cloudfront.net` when deploying `ApiStack`. A recreated
 `EdgeStack` gets a new address.
+
+## Continuous deployment
+
+Every push to `main` runs CodePipeline (`lib/pipeline-stack.ts`): one ARM CodeBuild job runs the API,
+collaboration server, infrastructure and sandbox tests, then `scripts/deploy-existing.sh`, which updates only
+the stacks that already exist (destroyed compute stacks stay destroyed). `PipelineStack` itself is deployed by
+hand. After its first deploy, approve the GitHub connection once in the AWS console (Developer Tools >
+Settings > Connections > `collabcode-github` > Update pending connection).
 
 ## Tear down
 
