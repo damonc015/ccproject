@@ -13,7 +13,7 @@ CDK app (TypeScript) that deploys the whole project to one AWS account in `us-ea
 | `EdgeStack` | CloudFront, site bucket, built frontend | Destroy between sessions |
 | `PipelineStack` | CodePipeline from GitHub `main`: unit tests, then deploys the stacks above that exist | Yes |
 
-The first three cost almost nothing when idle. The last four cost about $0.14 an hour together.
+The first three cost almost nothing when idle. The last four cost about $0.16 an hour together.
 
 ## Requirements
 

@@ -81,7 +81,8 @@ export class ExecStack extends cdk.Stack {
     new ecs.FargateService(this, "SandboxPool", {
       cluster,
       taskDefinition,
-      desiredCount: 2,
+      // 4 runs per ~45 s refill without waiting (measured); about $7/month per container while up.
+      desiredCount: 4,
       assignPublicIp: false,
       vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
       securityGroups: [props.taskSecurityGroup],

@@ -16,7 +16,7 @@ const t = Template.fromStack(exec);
 test('D-45: a warm pool of sandbox containers takes jobs from the queue; no dispatcher Lambda', () => {
   t.resourceCountIs('AWS::Lambda::Function', 0);
   t.hasResourceProperties('AWS::ECS::Service', {
-    DesiredCount: 2,
+    DesiredCount: 4,
     LaunchType: 'FARGATE',
     NetworkConfiguration: { AwsvpcConfiguration: Match.objectLike({ AssignPublicIp: 'DISABLED' }) },
   });

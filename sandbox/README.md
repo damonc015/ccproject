@@ -19,7 +19,7 @@ Two tests check that programs run as the unprivileged `sandbox` user; they need 
 ## On AWS
 
 The collaboration server writes a `RunStatus` record (with the code) and sends the job ID to the
-`RunQueue`. An ECS service keeps two containers from this image already started. Each waits for one
+`RunQueue`. An ECS service keeps four containers from this image already started. Each waits for one
 message, marks the job `running`, reads the code from the record, runs it in a private subnet with no
 internet access, writes the result, deletes the message and exits; ECS starts a fresh container in its
 place, so no two runs share a container and a Run takes about 2 seconds. The program runs as the
