@@ -160,6 +160,23 @@ for (const [name, make] of harnesses) {
       assert.equal(await s.updateThread(id, 'thread_missing', NOW, () => {}), null);
     });
 
+    test('access requests: stored per person, pending ones listed with the requester, expired ones hidden (D-46)', async () => {
+      const id = await newDoc();
+      const pending = { documentId: id, userId: bob.userId, status: 'pending' as const, message: 'hi', createdAt: T1, decidedAt: null, expiresAt: NOW + 100 };
+      await s.putAccessRequest(pending);
+      await s.putAccessRequest({ ...pending, userId: cy.userId, status: 'denied', decidedAt: T2 });
+      await s.ensureUser({ userId: 'u-old', email: 'old@example.com', name: 'Old' });
+      await s.putAccessRequest({ ...pending, userId: 'u-old', expiresAt: NOW - 1 });
+      assert.deepEqual(await s.getAccessRequest(id, bob.userId), pending);
+      assert.equal((await s.getAccessRequest(id, cy.userId))?.status, 'denied');
+      assert.equal(await s.getAccessRequest(id, 'u-nobody'), null);
+      assert.deepEqual(await s.listAccessRequests(id, NOW), [{ userId: bob.userId, email: bob.email, name: bob.name, message: 'hi', createdAt: T1 }]);
+      await s.putAccessRequest({ ...pending, message: 'changed' });
+      assert.equal((await s.getAccessRequest(id, bob.userId))?.message, 'changed');
+      await s.deleteAccessRequest(id, bob.userId);
+      assert.equal(await s.getAccessRequest(id, bob.userId), null);
+    });
+
     test('updateThread loses no concurrent reply', async () => {
       const id = await newDoc();
       const t = thread(id, T0);

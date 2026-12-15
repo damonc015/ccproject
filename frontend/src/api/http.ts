@@ -50,6 +50,10 @@ export function createHttpApi(baseUrl: string): Api {
     listCollaborators: id => call(`${doc(id)}/collaborators`),
     shareDocument: (id, email, role) => call(`${doc(id)}/collaborators`, 'POST', { email, role }),
     unshareDocument: (id, userId) => call(`${doc(id)}/collaborators/${encodeURIComponent(userId)}`, 'DELETE'),
+    requestAccess: async (id, message) => { await call(`${doc(id)}/access-requests`, 'POST', message ? { message } : {}); },
+    listAccessRequests: id => call(`${doc(id)}/access-requests`),
+    approveAccessRequest: (id, userId, role) => call(`${doc(id)}/access-requests/${encodeURIComponent(userId)}/approve`, 'POST', { role }),
+    denyAccessRequest: (id, userId) => call(`${doc(id)}/access-requests/${encodeURIComponent(userId)}/deny`, 'POST'),
     listVersions: id => call(`${doc(id)}/versions`),
     getVersionContent: async (id, versionId) => (await call<{ content: string }>(`${doc(id)}/versions/${encodeURIComponent(versionId)}/content`)).content,
     getRun: (id, jobId) => call(`${doc(id)}/runs/${encodeURIComponent(jobId)}`),
@@ -60,7 +64,7 @@ export function createHttpApi(baseUrl: string): Api {
     editReply: (id, threadId, replyId, body) => call(`${thread(id, threadId)}/replies/${encodeURIComponent(replyId)}`, 'PUT', { body }),
     resolveComment: (id, threadId) => call(`${thread(id, threadId)}/resolve`, 'POST'),
     reopenComment: (id, threadId) => call(`${thread(id, threadId)}/reopen`, 'POST'),
-    // Temporary opt-in stand-ins. Replace these four methods with Person 2's client.
+    // Local-only /dev routes, used when the editor runs without the collaboration server.
     loadContent: async id => (await call<{ content: string }>(`/dev${doc(id)}/content`)).content,
     saveContent: (id, content) => call(`/dev${doc(id)}/content`, 'PUT', { content }),
     createVersion: (id, label, content) => call(`/dev${doc(id)}/versions`, 'POST', { label, content }),

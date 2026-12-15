@@ -113,7 +113,7 @@ test("local API: persistence, previews, registered sharing, role changes and rev
     await expect(share.getByLabel("Role for Grace")).toHaveCount(0);
     await guest.goto(documentUrl);
     await guest.reload();
-    await expect(guest.getByRole("alert")).toHaveText("Document not found.");
+    await expect(guest.getByRole("alert")).toHaveText("This document doesn't exist or you don't have access.");
     await guest.getByRole("link", { name: "Back to documents" }).click();
     await expect(
       guest.getByRole("link").filter({ hasText: "person3-e2e.py" }),
@@ -667,7 +667,14 @@ test("Demo menu: fail the next save, simulate run results, and a slow network", 
   const editor = page.locator(".cm-content");
   await editor.fill("print(1)");
   await expect(page.locator(".save-saved")).toBeVisible();
-  const demo = page.getByRole("button", { name: "Demo", exact: true });
+  // Demo tools live in the account menu, in a section that starts collapsed.
+  const demo = {
+    async click() {
+      await page.getByRole("button", { name: "Demo User, account menu", exact: true }).click();
+      const section = page.getByRole("menuitem", { name: "Demo tools" });
+      if ((await section.getAttribute("aria-expanded")) !== "true") await section.click();
+    },
+  };
 
   // 1. Save failure and retry.
   await demo.click();
@@ -897,15 +904,32 @@ test("top-bar menus: one open at a time, closed by outside clicks and Escape", a
   const openMenus = page.getByRole("menu");
 
   await expect(account).toContainText("Demo User");
-  await trigger("Demo").click();
-  await expect(trigger("Demo")).toHaveAttribute("aria-expanded", "true");
+  await expect(trigger("Demo")).toHaveCount(0); // demo tools moved into the account menu
   await account.click();
   await expect(account).toHaveAttribute("aria-expanded", "true");
-  await expect(trigger("Demo")).toHaveAttribute("aria-expanded", "false");
   await expect(openMenus).toHaveCount(1);
 
   await page.locator(".cm-content").click();
   await expect(openMenus).toHaveCount(0);
+
+  // Demo tools: a collapsed section between the settings and Sign out; it expands in place.
+  await account.click();
+  const demoTools = page.getByRole("menuitem", { name: "Demo tools" });
+  await expect(demoTools).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("menuitem", { name: "Go offline" })).toHaveCount(0);
+  const fontRow = await page.getByRole("menuitem", { name: "Larger font" }).boundingBox();
+  const signOutRow = await page.getByRole("menuitem", { name: "Sign out", exact: true }).boundingBox();
+  const demoRow = await demoTools.boundingBox();
+  expect(fontRow!.y).toBeLessThan(demoRow!.y);
+  expect(demoRow!.y).toBeLessThan(signOutRow!.y);
+  await demoTools.click();
+  await expect(demoTools).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("menuitem", { name: "Go offline" }).click();
+  await expect(page.locator(".conn-disconnected")).toBeVisible();
+  await account.click();
+  await page.getByRole("menuitem", { name: "Demo tools" }).click();
+  await page.getByRole("menuitem", { name: "Reconnect" }).click();
+  await expect(page.locator(".conn-connected")).toBeVisible();
 
   // Account menu: identity, settings (dark mode switch, font size), Sign out. Settings keep it open.
   await account.click();
@@ -939,7 +963,7 @@ test("top-bar menus: one open at a time, closed by outside clicks and Escape", a
 
   // Share opens a modal dialog, which hides the rest of the page from the accessibility tree,
   // so the closed menu is checked in the DOM rather than by role.
-  await trigger("Demo").click();
+  await account.click();
   await trigger("Share").click();
   await expect(
     page.getByRole("dialog", { name: "Share document" }),
@@ -1428,5 +1452,65 @@ test("local registration is disabled and an outsider cannot open the seeded docu
     page.getByText("No documents yet.", { exact: false }),
   ).toBeVisible();
   await page.goto("/#/doc/doc_demo");
-  await expect(page.getByRole("alert")).toHaveText("Document not found.");
+  // D-46: the same answer for a missing or forbidden document, with a way to ask for access.
+  await expect(page.getByRole("alert")).toHaveText("This document doesn't exist or you don't have access.");
+  await expect(page.getByRole("button", { name: "Request access" })).toBeVisible();
 });
+
+test("someone without access requests it from the link, and the owner approves or denies it in Share (D-46)", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, "demo@example.com");
+  const open = async (title: string) => {
+    await page.getByRole("button", { name: "+ New document" }).click();
+    await page.getByRole("dialog").getByLabel("Title").fill(title);
+    await page.getByRole("dialog").getByRole("button", { name: "Create", exact: true }).click();
+    await expect(page.locator(".cm-content")).toBeVisible();
+    return page.url().split("#")[1];
+  };
+  const deniedDoc = await open("request-denied.py");
+  await page.getByRole("link", { name: "Back to documents" }).click();
+  const approvedDoc = await open("request-approved.py");
+
+  const outsider = await (await browser.newContext()).newPage();
+  await signIn(outsider, "outsider@example.com");
+  const ask = async (path: string, message: string) => {
+    await outsider.goto(`http://127.0.0.1:5174/#${path}`);
+    await expect(outsider.getByRole("alert")).toHaveText("This document doesn't exist or you don't have access.");
+    await outsider.getByLabel("Message to the owner (optional)").fill(message);
+    await outsider.getByRole("button", { name: "Request access" }).click();
+    await expect(outsider.getByText("Request sent", { exact: false })).toBeVisible();
+  };
+  await ask(deniedDoc, "Can I see this?");
+
+  // Owner: the Share button counts pending requests; the list sits below the people and above Copy link.
+  await page.goto(`http://127.0.0.1:5174/#${deniedDoc}`);
+  await expect(page.getByRole("button", { name: "Share (1 request)" })).toBeVisible();
+  await page.getByRole("button", { name: "Share (1 request)" }).click();
+  const dialog = page.getByRole("dialog");
+  const request = dialog.getByRole("listitem").filter({ hasText: "outsider@example.com" });
+  await expect(request).toContainText("Can I see this?");
+  await request.getByRole("button", { name: "Deny" }).click();
+  await expect(dialog.getByText("outsider@example.com")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Done" }).click();
+
+  await ask(approvedDoc, "Please add me");
+  await page.goto(`http://127.0.0.1:5174/#${approvedDoc}`);
+  await page.getByRole("button", { name: "Share (1 request)" }).click();
+  const people = await dialog.getByRole("list", { name: "People with access" }).boundingBox();
+  const requests = await dialog.getByRole("list", { name: "Access requests" }).boundingBox();
+  const copy = await dialog.getByRole("button", { name: "Copy link" }).boundingBox();
+  expect(people!.y).toBeLessThan(requests!.y);
+  expect(requests!.y).toBeLessThan(copy!.y);
+  const pending = dialog.getByRole("list", { name: "Access requests" }).getByRole("listitem");
+  await pick(pending.getByRole("combobox", { name: "Role for Outsider" }), "commenter");
+  await pending.getByRole("button", { name: "Approve" }).click();
+  await expect(dialog.getByRole("list", { name: "Access requests" })).toHaveCount(0);
+  await expect(dialog.getByRole("list", { name: "People with access" })).toContainText("outsider@example.com");
+
+  // The requester's waiting page opens the document by itself, with the approved role.
+  await expect(outsider.locator(".cm-content")).toBeVisible({ timeout: 15000 });
+  await expect(outsider.getByText("You can comment but not edit", { exact: false })).toBeVisible();
+});
+

@@ -6,6 +6,7 @@ import { documentRoutes } from './documents/routes.js';
 import { versionRoutes } from './versions/routes.js';
 import { runRoutes } from './runs/routes.js';
 import { commentRoutes } from './comments/routes.js';
+import { accessRequestRoutes } from './access/requests.js';
 import { devRoutes } from './dev/routes.js';
 import { SqliteStore } from './storage/sqlite-store.js';
 import type { Store } from './storage/store.js';
@@ -47,6 +48,7 @@ export function createApp(options: AppOptions) {
   app.use('/documents', versionRoutes(store));
   app.use('/documents', runRoutes(store));
   app.use('/documents', commentRoutes(store));
+  app.use('/documents', accessRequestRoutes(store, onAccessChanged));
   if (local && enableCollabStub) app.use('/dev', devRoutes(options.db));
   app.use((_req, _res) => { throw new HttpError(404, 'NOT_FOUND', 'Route not found.'); });
   app.use(errorHandler);

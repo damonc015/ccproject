@@ -9,11 +9,11 @@ export const USE_HTTP_API =
   (!USE_MOCK_AUTH && Boolean(import.meta.env.VITE_API_BASE_URL));
 if (USE_LOCAL_API && !USE_MOCK_AUTH) throw new Error('The local API requires mock authentication.');
 
-// Cognito User Pool from infra/lib/auth-stack.ts (docs/person1-handoff.md).
+// Cognito user pool and client from AuthStack (infra/lib/auth-stack.ts).
 export const COGNITO_USER_POOL_ID = import.meta.env.VITE_COGNITO_USER_POOL_ID || 'us-east-1_KuEN8Pitm';
 export const COGNITO_CLIENT_ID = import.meta.env.VITE_COGNITO_CLIENT_ID || '3lrbpjkidn8808nignbgsh8rj1';
 
-// Set: real collaboration server (Person 2). Unset: in-browser mock collaborator.
+// Set: real collaboration server. Unset: in-browser mock collaborator.
 // A path such as `/ws` means the same host as the page (CloudFront in AWS), over wss:// when the page is https://.
 export function resolveCollabUrl(raw: string, page: { protocol: string; host: string } = window.location) {
   if (!raw.startsWith('/')) return raw;

@@ -37,6 +37,13 @@ export interface Thread {
   expiresAt: number | null;
 }
 
+/** D-46: a request to join a document from its shared link. `expiresAt` is epoch seconds (DynamoDB TTL). */
+export interface AccessRequest {
+  documentId: string; userId: string; status: 'pending' | 'denied'; message: string;
+  createdAt: string; decidedAt: string | null; expiresAt: number;
+}
+export interface PendingRequest { userId: string; email: string; name: string; message: string; createdAt: string }
+
 export interface Store {
   /** Creates the user's row if missing (D-37: on first API call); never overwrites an existing one. */
   ensureUser(user: User): Promise<void>;
@@ -63,6 +70,13 @@ export interface Store {
   versionCreatedAt(documentId: string, versionId: string): Promise<string | null>;
 
   getRun(documentId: string, jobId: string): Promise<RunView | null>;
+
+  getAccessRequest(documentId: string, userId: string): Promise<AccessRequest | null>;
+  /** Creates or replaces the person's request for the document. */
+  putAccessRequest(request: AccessRequest): Promise<void>;
+  deleteAccessRequest(documentId: string, userId: string): Promise<void>;
+  /** Pending, unexpired requests with the requester's name and email, oldest first. */
+  listAccessRequests(documentId: string, nowSeconds: number): Promise<PendingRequest[]>;
 
   /** Threads not yet expired at `nowSeconds`, oldest first. */
   listThreads(documentId: string, nowSeconds: number): Promise<Thread[]>;

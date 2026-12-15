@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } 
 import type * as Y from 'yjs';
 import { locateQuote, resolveAnchor } from '../collab/anchors';
 import { Link, useParams } from 'react-router-dom';
-import { api, canEditCode, type CommentThread, type DocumentSummary, type RunStatus, type SimulatedRun, type VersionMeta } from '../api';
+import { api, ApiError, canEditCode, type CommentThread, type DocumentSummary, type RunStatus, type SimulatedRun, type VersionMeta } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { getCognitoIdToken } from '../auth/cognito';
 import { MockCollabProvider, type PresenceUser } from '../collab/mockProvider';
@@ -14,12 +14,12 @@ import { Editor, type AnchoredThread } from '../components/Editor';
 import { OutputDock } from '../components/RunPanel';
 import { Modal } from '../components/Modal';
 import { ShareDialog } from '../components/ShareDialog';
+import { RequestAccess } from '../components/RequestAccess';
 import { LocalNotice } from '../components/LocalNotice';
 import { AccountMenu, FONT_PRESETS, nearestPreset } from '../components/HeaderMenus';
 import { Badge, roleTone, type Tone } from '../components/ui/badge';
 import { Button, buttonClass } from '../components/ui/button';
 import {
-  DropdownMenu,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -103,6 +103,11 @@ export function EditorPage() {
   // Bumped when the server reports a role change: reloads the session with a fresh copy, which also
   // drops any local edits the server had already refused.
   const [session, setSession] = useState(0);
+  const reopen = useCallback(() => setSession((n) => n + 1), []);
+  // D-46: the document could not be opened (missing or no access): offer to request access.
+  const [noAccess, setNoAccess] = useState(false);
+  // Owner only: pending access requests, counted on the Share button.
+  const [requestCount, setRequestCount] = useState(0);
   const [roleNotice, setRoleNotice] = useState('');
   // Demo menu: the next run's simulated result (local run stub only).
   const [nextRun, setNextRun] = useState<SimulatedRun | null>(null);
@@ -123,6 +128,7 @@ export function EditorPage() {
     setDoc(null);
     setProvider(null);
     setLoadError('');
+    setNoAccess(false);
     setRun(null);
 
     const collabTokenPromise = USE_COLLAB_SERVER
@@ -152,7 +158,11 @@ export function EditorPage() {
         setDoc(meta);
         setProvider(created);
       })
-      .catch((e) => !cancelled && setLoadError(errMsg(e)));
+      .catch((e) => {
+        if (cancelled) return;
+        if (USE_HTTP_API && e instanceof ApiError && e.status === 404) setNoAccess(true);
+        else setLoadError(errMsg(e));
+      });
 
     return () => {
       cancelled = true;
@@ -221,6 +231,12 @@ export function EditorPage() {
   }, [roleNotice]);
 
 
+  useEffect(() => {
+    if (!USE_HTTP_API || doc?.role !== 'owner') return;
+    api.listAccessRequests(documentId).then((r) => setRequestCount(r.length), (e) => console.error('access requests:', e));
+  }, [documentId, doc?.role, sharing]);
+
+  if (noAccess) return <RequestAccess documentId={documentId} onGranted={reopen} />;
   const fatalError = loadError || (provider instanceof ServerCollabProvider ? provider.closedReason : '');
   if (fatalError) {
     return (
@@ -272,6 +288,50 @@ export function EditorPage() {
     }
     setRunBusy(false);
   }
+
+  const demoTools = (
+    <>
+          <DropdownMenuItem onSelect={() => (provider.status === 'disconnected' ? provider.connect() : provider.disconnect())}>
+            {provider.status === 'disconnected' ? 'Reconnect' : 'Go offline'}
+          </DropdownMenuItem>
+          {provider instanceof ServerCollabProvider && (
+            <DropdownMenuSwitch
+              checked={provider.slowNetwork}
+              onCheckedChange={(on) => {
+                provider.slowNetwork = on;
+                rerender();
+              }}
+            >
+              Slow network (2 s)
+            </DropdownMenuSwitch>
+          )}
+          {/* Needs the server's demo tools (DEMO_TOOLS=true, never in AWS) or the in-browser mock. */}
+          {(USE_LOCAL_API || provider instanceof MockCollabProvider) && <DropdownMenuItem
+            disabled={!canEdit}
+            onSelect={async () => {
+              if (provider instanceof ServerCollabProvider) await provider.request('failNextSave').catch(() => {});
+              else provider.failNextSave = true;
+              rerender();
+            }}
+          >
+            Fail the next save
+          </DropdownMenuItem>}
+          {provider instanceof MockCollabProvider && (
+            <DropdownMenuItem onSelect={() => provider.simulatePeerEdit()}>Simulate collaborator edit</DropdownMenuItem>
+          )}
+          {USE_LOCAL_API && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Next run result</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={nextRun ?? 'normal'} onValueChange={(v) => setNextRun(v === 'normal' ? null : (v as SimulatedRun))}>
+                {RUN_RESULTS.map(([value, label]) => (
+                  <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </>
+          )}
+    </>
+  );
 
   const fileName = fileNameFor(doc.title, doc.language);
 
@@ -344,51 +404,19 @@ export function EditorPage() {
           {runBusy ? 'Running…' : <><IconPlay /> Run</>}
         </Button>
 
-        <DropdownMenu label="Demo">
-          <DropdownMenuItem onSelect={() => (provider.status === 'disconnected' ? provider.connect() : provider.disconnect())}>
-            {provider.status === 'disconnected' ? 'Reconnect' : 'Drop connection'}
-          </DropdownMenuItem>
-          {provider instanceof ServerCollabProvider && (
-            <DropdownMenuSwitch
-              checked={provider.slowNetwork}
-              onCheckedChange={(on) => {
-                provider.slowNetwork = on;
-                rerender();
-              }}
-            >
-              Slow network (2 s)
-            </DropdownMenuSwitch>
-          )}
-          <DropdownMenuItem
-            disabled={!canEdit}
-            onSelect={async () => {
-              if (provider instanceof ServerCollabProvider) await provider.request('failNextSave').catch(() => {});
-              else provider.failNextSave = true;
-              rerender();
-            }}
-          >
-            Fail the next save
-          </DropdownMenuItem>
-          {provider instanceof MockCollabProvider && (
-            <DropdownMenuItem onSelect={() => provider.simulatePeerEdit()}>Simulate collaborator edit</DropdownMenuItem>
-          )}
-          {USE_LOCAL_API && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel className="pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Next run result</DropdownMenuLabel>
-              <DropdownMenuRadioGroup value={nextRun ?? 'normal'} onValueChange={(v) => setNextRun(v === 'normal' ? null : (v as SimulatedRun))}>
-                {RUN_RESULTS.map(([value, label]) => (
-                  <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </>
-          )}
-        </DropdownMenu>
 
-        <Button variant="outline" size="sm" onClick={() => setSharing(true)}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setSharing(true)}
+          aria-label={requestCount ? `Share (${requestCount} request${requestCount === 1 ? '' : 's'})` : undefined}
+        >
           <IconShare /> Share
+          {requestCount > 0 && (
+            <span className="rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">{requestCount}</span>
+          )}
         </Button>
-        <AccountMenu dark={dark} onDarkChange={setDark} fontSize={fontSize} onFontSizeChange={setFontSize} />
+        <AccountMenu dark={dark} onDarkChange={setDark} fontSize={fontSize} onFontSizeChange={setFontSize} demo={demoTools} />
       </header>
       <LocalNotice />
       {roleNotice && (

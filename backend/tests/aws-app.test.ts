@@ -63,12 +63,12 @@ test('D-30: access changes go to the queue as { documentId, deleted }; a failed 
 
 test('AWS config: every table, the bucket, the queue and the pool are required; dev-only switches are refused', () => {
   const env = {
-    USERS_TABLE: 'U', DOCUMENTS_TABLE: 'D', MEMBERS_TABLE: 'M', VERSIONS_TABLE: 'V', COMMENT_THREADS_TABLE: 'C', RUN_STATUS_TABLE: 'R',
+    USERS_TABLE: 'U', DOCUMENTS_TABLE: 'D', MEMBERS_TABLE: 'M', VERSIONS_TABLE: 'V', COMMENT_THREADS_TABLE: 'C', RUN_STATUS_TABLE: 'R', ACCESS_REQUESTS_TABLE: 'A',
     DOCUMENTS_BUCKET: 'b', ACCESS_CHANGE_QUEUE_URL: 'https://q', COGNITO_USER_POOL_ID: 'us-east-1_x', COGNITO_CLIENT_ID: 'c',
     FRONTEND_ORIGINS: 'https://d123.cloudfront.net, https://other.example',
   };
   const config = readAwsConfig(env);
-  assert.deepEqual(config.tables, { users: 'U', documents: 'D', members: 'M', versions: 'V', commentThreads: 'C', runs: 'R' });
+  assert.deepEqual(config.tables, { users: 'U', documents: 'D', members: 'M', versions: 'V', commentThreads: 'C', runs: 'R', accessRequests: 'A' });
   assert.deepEqual(config.frontendOrigins, ['https://d123.cloudfront.net', 'https://other.example']);
   assert.equal(config.port, 8080);
   for (const name of Object.keys(env)) {

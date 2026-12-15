@@ -1,5 +1,5 @@
 # Production image for ECS Fargate (the plain Dockerfile is the local watch-mode image).
-FROM node:24-alpine AS build
+FROM public.ecr.aws/docker/library/node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -7,7 +7,7 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
-FROM node:24-alpine
+FROM public.ecr.aws/docker/library/node:24-alpine
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=1234 BACKEND=aws
 COPY --from=build /app/package.json ./

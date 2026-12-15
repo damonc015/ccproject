@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { presenceColor } from "../util";
 import {
@@ -15,6 +16,8 @@ interface Props {
   /** Editor page only: code font size and its setter. */
   fontSize?: number;
   onFontSizeChange?: (px: number) => void;
+  /** Editor page only: demo tools, shown in a section that starts collapsed. */
+  demo?: ReactNode;
 }
 
 export const FONT_PRESETS = [
@@ -38,12 +41,15 @@ export function AccountMenu({
   onDarkChange,
   fontSize,
   onFontSizeChange,
+  demo,
 }: Props) {
   const { user, signOut } = useAuth();
+  const [demoOpen, setDemoOpen] = useState(false);
   if (!user) return null;
   return (
     <DropdownMenu
       label={`${user.name}, account menu`}
+      onOpenChange={(open) => !open && setDemoOpen(false)}
       trigger={
         <span className="flex h-8 items-center gap-2 rounded-full border border-input bg-card py-1 pl-1.5 pr-3.5 transition-colors hover:bg-muted max-[760px]:pr-1.5">
           <span
@@ -76,6 +82,17 @@ export function AccountMenu({
       </DropdownMenuSwitch>
       {fontSize !== undefined && onFontSizeChange && (
         <FontStepper px={fontSize} onChange={onFontSizeChange} />
+      )}
+
+      {demo && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem keepOpen aria-expanded={demoOpen} onSelect={() => setDemoOpen((open) => !open)}>
+            Demo tools
+            <span aria-hidden="true" className="ml-auto text-muted-foreground">{demoOpen ? "▾" : "▸"}</span>
+          </DropdownMenuItem>
+          {demoOpen && <div className="pl-2">{demo}</div>}
+        </>
       )}
 
       <DropdownMenuSeparator />

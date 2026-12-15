@@ -1,5 +1,5 @@
 // Shapes the frontend expects from the backend.
-// Run fields mirror schemas/SCHEMAS.md (Person 4 contract, served by Person 3).
+// Run fields mirror schemas/SCHEMAS.md.
 
 export type Language = 'python' | 'javascript';
 
@@ -28,6 +28,15 @@ export interface DocumentSummary {
   role: Role; // the caller's role on this document
   createdAt: string;
   updatedAt: string;
+}
+
+/** D-46: a pending request to join a document, seen only by its owner. */
+export interface AccessRequest {
+  userId: string;
+  email: string;
+  name: string;
+  message: string;
+  createdAt: string;
 }
 
 export interface Collaborator {
@@ -102,6 +111,11 @@ export interface Api {
   listCollaborators(documentId: string): Promise<Collaborator[]>;
   shareDocument(documentId: string, email: string, role: Role): Promise<Collaborator[]>;
   unshareDocument(documentId: string, userId: string): Promise<Collaborator[]>;
+  /** Always succeeds, whether or not the document exists (D-46). */
+  requestAccess(documentId: string, message: string): Promise<void>;
+  listAccessRequests(documentId: string): Promise<AccessRequest[]>;
+  approveAccessRequest(documentId: string, userId: string, role: Role): Promise<Collaborator[]>;
+  denyAccessRequest(documentId: string, userId: string): Promise<void>;
 
   // LF2: versions (list + preview). Create/restore go through the collab server in production.
   listVersions(documentId: string): Promise<VersionMeta[]>;

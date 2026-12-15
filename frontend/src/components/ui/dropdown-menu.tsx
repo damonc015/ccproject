@@ -7,9 +7,9 @@ import { cn } from './cn';
  * Top-bar menu. Non-modal, so a click on another menu or button closes this one and still
  * reaches its target. Escape closes and returns focus to the trigger.
  */
-export function DropdownMenu({ label, trigger, children }: { label: string; trigger?: ReactNode; children: ReactNode }) {
+export function DropdownMenu({ label, trigger, children, onOpenChange }: { label: string; trigger?: ReactNode; children: ReactNode; onOpenChange?: (open: boolean) => void }) {
   return (
-    <Menu.Root modal={false}>
+    <Menu.Root modal={false} onOpenChange={onOpenChange}>
       {/* With a custom trigger (icon, avatar) the label becomes its accessible name. */}
       <Menu.Trigger className={trigger ? 'cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring' : buttonClass('outline', 'sm')} aria-label={trigger ? label : undefined} title={trigger ? label : undefined}>
         {trigger ?? label}

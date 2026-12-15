@@ -1,4 +1,4 @@
-// Temporary bridge for Person 1's editor until Person 2's server is available.
+// Local-only routes the local collaboration server uses (document text, versions, a run stub). Never in AWS.
 // Nothing here executes source code or implements real-time collaboration.
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
@@ -13,7 +13,7 @@ const versionBody = z.object({ content: z.string().max(100000), label: z.string(
 const SIMULATED = ['NONZERO_EXIT', 'TIMEOUT', 'CODE_TOO_LARGE', 'DISPATCH_FAILED'] as const;
 const runBody = z.object({ code: z.string().max(64000), simulate: z.enum(SIMULATED).optional() }).strict();
 
-/** Demo-only failed results, shaped like the real sandbox's (see docs/person4-handoff.md). */
+/** Demo-only failed results, shaped like the real sandbox's (see schemas/SCHEMAS.md). */
 const SIMULATED_RESULT: Record<(typeof SIMULATED)[number], { exitCode: number | null; stderr: string }> = {
   NONZERO_EXIT: { exitCode: 1, stderr: 'Traceback (most recent call last):\n  File "main.py", line 1\nRuntimeError: simulated error\n' },
   TIMEOUT: { exitCode: 124, stderr: '' },

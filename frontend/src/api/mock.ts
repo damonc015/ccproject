@@ -219,6 +219,7 @@ function fakeExecute(code: string): MockRun['result'] {
 }
 
 const noComments = () => Promise.reject(new ApiError(501, 'Comments need the local API (VITE_API_MODE=local).'));
+const noRequests = () => Promise.reject(new ApiError(501, 'Access requests need the local API (VITE_API_MODE=local).'));
 
 // ---- API --------------------------------------------------------------------
 
@@ -373,6 +374,11 @@ export const mockApi: Api = {
   },
 
   // Comments are stored by the local or AWS API only; the editor hides them in browser-only mock mode.
+  requestAccess: noRequests,
+  listAccessRequests: noRequests,
+  approveAccessRequest: noRequests,
+  denyAccessRequest: noRequests,
+
   listComments: noComments,
   createComment: noComments,
   editComment: noComments,
